@@ -106,6 +106,9 @@ function ChatApp({ session }: { session: any }) {
   const [friends, setFriends] = useState<any[]>([]);
   const [followingIds, setFollowingIds] = useState<string[]>([]);
   const [myFollowStats, setMyFollowStats] = useState({ followers: 0, following: 0 });
+  const [followListType, setFollowListType] = useState<"followers" | "following" | null>(null);
+  const [followList, setFollowList] = useState<any[]>([]);
+  const [followListBusy, setFollowListBusy] = useState(false);
   const [draft, setDraft] = useState("");
   const [mobileConversation, setMobileConversation] = useState(false);
   const [loadingChats, setLoadingChats] = useState(true);
@@ -135,6 +138,25 @@ function ChatApp({ session }: { session: any }) {
     }
     loadFollowStats();
   }, [userId]);
+
+  async function openFollowList(type: "followers" | "following") {
+    setFollowListType(type);
+    setFollowList([]);
+    setFollowListBusy(true);
+    const column = type === "followers" ? "following_id" : "follower_id";
+    const targetColumn = type === "followers" ? "follower_id" : "following_id";
+    const { data: relations, error } = await supabase.from("follows")
+      .select("follower_id,following_id").eq(column, userId).order("created_at", { ascending: false });
+    if (error) { setChatError(error.message); setFollowListBusy(false); return; }
+    const ids = (relations ?? []).map((row: any) => row[targetColumn]);
+    if (!ids.length) { setFollowListBusy(false); return; }
+    const { data: profiles, error: profileError } = await supabase.from("profiles")
+      .select("id,display_name,avatar_url,bio").in("id", ids);
+    if (profileError) { setChatError(profileError.message); setFollowListBusy(false); return; }
+    const profileMap = new Map((profiles ?? []).map((profile: any) => [profile.id, profile]));
+    setFollowList(ids.map((id: string) => profileMap.get(id)).filter(Boolean));
+    setFollowListBusy(false);
+  }
 
   async function editProfile() {
     const currentName = myProfile?.display_name || session.user.user_metadata?.nickname || "";
@@ -647,7 +669,7 @@ function ChatApp({ session }: { session: any }) {
             </div>}
           </article>)}
         </section>}
-        {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div style={{display:"flex",justifyContent:"center",gap:34,margin:"14px 0 18px"}}><div style={{textAlign:"center"}}><strong style={{fontSize:20}}>{myFollowStats.following}</strong><div style={{fontSize:12,color:"#8a9299"}}>关注</div></div><div style={{textAlign:"center"}}><strong style={{fontSize:20}}>{myFollowStats.followers}</strong><div style={{fontSize:12,color:"#8a9299"}}>粉丝</div></div></div>{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
+        {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div style={{display:"flex",justifyContent:"center",gap:34,margin:"14px 0 18px"}}><button onClick={()=>openFollowList("following")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.following}</strong><div style={{fontSize:12,color:"#8a9299"}}>关注</div></button><button onClick={()=>openFollowList("followers")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.followers}</strong><div style={{fontSize:12,color:"#8a9299"}}>粉丝</div></button></div>{followListType && <div style={{margin:"0 16px 16px",padding:12,borderRadius:12,background:"#f7f8f9"}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}><strong>{followListType==="following"?"我的关注":"我的粉丝"}</strong><button onClick={()=>setFollowListType(null)} style={{border:0,background:"transparent",color:"#667085"}}>关闭</button></div>{followListBusy ? <div className="empty">正在加载…</div> : followList.length===0 ? <div className="empty">暂时没有{followListType==="following"?"关注的人":"粉丝"}</div> : followList.map((person:any)=><div key={person.id} className="friend-row"><span className="mini-avatar">{(person.display_name||"简").slice(0,1)}</span><span>{person.display_name||"简聊用户"}{person.bio ? <small>　{person.bio}</small> : null}</span><button onClick={()=>openPersonChat(person)}>发消息</button></div>)}</div>}{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
         <nav className="bottom-nav">{tabs.map(({key,label,Icon})=><button key={key} className={tab===key?"active":""} onClick={()=>{setTab(key);setMobileConversation(false);}}><Icon size={21}/><span>{label}</span></button>)}</nav>
       </aside>
 
