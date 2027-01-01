@@ -639,6 +639,50 @@ function ChatApp({ session }: { session: any }) {
     setFollowListBusy(false);
   }
 
+  function urlBase64ToUint8Array(value: string) {
+    const padding = "=".repeat((4 - value.length % 4) % 4);
+    const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const raw = window.atob(base64);
+    return Uint8Array.from([...raw].map(char => char.charCodeAt(0)));
+  }
+
+  async function enablePushNotifications() {
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+        window.alert("当前浏览器暂不支持网页推送通知。");
+        return;
+      }
+      const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      if (!publicKey) {
+        window.alert("推送服务还在配置中，暂时不能开启。");
+        return;
+      }
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        window.alert("你没有允许通知权限。");
+        return;
+      }
+      const registration = await navigator.serviceWorker.register("/jianliao-sw.js");
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey)
+      });
+      const json = subscription.toJSON();
+      if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) throw new Error("浏览器没有返回完整的推送订阅信息。");
+      const { error } = await supabase.from("push_subscriptions").upsert({
+        user_id: userId,
+        endpoint: json.endpoint,
+        p256dh: json.keys.p256dh,
+        auth: json.keys.auth,
+        updated_at: new Date().toISOString()
+      }, { onConflict: "endpoint" });
+      if (error) throw error;
+      window.alert("通知订阅已保存。后台推送发送服务配置完成后即可收到新消息提醒。");
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "开启通知失败，请稍后重试。");
+    }
+  }
+
   async function editProfile() {
     const currentName = myProfile?.display_name || session.user.user_metadata?.nickname || "";
     const name = window.prompt("设置公开昵称（不会改变登录时使用的昵称）", currentName);
@@ -1532,7 +1576,7 @@ function ChatApp({ session }: { session: any }) {
             </div>}
           </article>)}
         </section>}
-        {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div style={{display:"flex",justifyContent:"center",gap:34,margin:"14px 0 18px"}}><button onClick={()=>openFollowList("following")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.following}</strong><div style={{fontSize:12,color:"#8a9299"}}>关注</div></button><button onClick={()=>openFollowList("followers")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.followers}</strong><div style={{fontSize:12,color:"#8a9299"}}>粉丝</div></button></div>{followListType && <div style={{margin:"0 16px 16px",padding:12,borderRadius:12,background:"#f7f8f9"}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}><strong>{followListType==="following"?"我的关注":"我的粉丝"}</strong><button onClick={()=>setFollowListType(null)} style={{border:0,background:"transparent",color:"#667085"}}>关闭</button></div>{followListBusy ? <div className="empty">正在加载…</div> : followList.length===0 ? <div className="empty">暂时没有{followListType==="following"?"关注的人":"粉丝"}</div> : followList.map((person:any)=><div key={person.id} className="friend-row"><span className="mini-avatar">{(person.display_name||"简").slice(0,1)}</span><span>{person.display_name||"简聊用户"}{person.bio ? <small>　{person.bio}</small> : null}</span><button onClick={()=>openPersonChat(person)}>发消息</button></div>)}</div>}{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={()=>setShowFavorites(true)}>★　我的收藏 <ChevronRight/></button><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button onClick={exportChatBackup}>↓　备份聊天记录 <ChevronRight/></button><button onClick={()=>backupFileInput.current?.click()}>↑　恢复聊天记录 <ChevronRight/></button><input ref={backupFileInput} type="file" accept="application/json,.json" hidden onChange={event=>{const file=event.target.files?.[0];if(file) importChatBackup(file);}}/><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
+        {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div style={{display:"flex",justifyContent:"center",gap:34,margin:"14px 0 18px"}}><button onClick={()=>openFollowList("following")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.following}</strong><div style={{fontSize:12,color:"#8a9299"}}>关注</div></button><button onClick={()=>openFollowList("followers")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.followers}</strong><div style={{fontSize:12,color:"#8a9299"}}>粉丝</div></button></div>{followListType && <div style={{margin:"0 16px 16px",padding:12,borderRadius:12,background:"#f7f8f9"}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}><strong>{followListType==="following"?"我的关注":"我的粉丝"}</strong><button onClick={()=>setFollowListType(null)} style={{border:0,background:"transparent",color:"#667085"}}>关闭</button></div>{followListBusy ? <div className="empty">正在加载…</div> : followList.length===0 ? <div className="empty">暂时没有{followListType==="following"?"关注的人":"粉丝"}</div> : followList.map((person:any)=><div key={person.id} className="friend-row"><span className="mini-avatar">{(person.display_name||"简").slice(0,1)}</span><span>{person.display_name||"简聊用户"}{person.bio ? <small>　{person.bio}</small> : null}</span><button onClick={()=>openPersonChat(person)}>发消息</button></div>)}</div>}{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={()=>setShowFavorites(true)}>★　我的收藏 <ChevronRight/></button><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button onClick={exportChatBackup}>↓　备份聊天记录 <ChevronRight/></button><button onClick={()=>backupFileInput.current?.click()}>↑　恢复聊天记录 <ChevronRight/></button><input ref={backupFileInput} type="file" accept="application/json,.json" hidden onChange={event=>{const file=event.target.files?.[0];if(file) importChatBackup(file);}}/><button onClick={enablePushNotifications}><Bell/>　开启消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
         {showFavorites && <div onClick={()=>setShowFavorites(false)} style={{position:"fixed",inset:0,zIndex:120,background:"#0008",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}><div onClick={event=>event.stopPropagation()} style={{width:"min(480px,100%)",maxHeight:"82vh",background:"#fff",borderRadius:16,display:"flex",flexDirection:"column",overflow:"hidden"}}><div style={{padding:15,borderBottom:"1px solid #eee",display:"flex",justifyContent:"space-between",alignItems:"center"}}><strong>我的收藏</strong><button onClick={()=>setShowFavorites(false)} style={{border:0,background:"transparent",fontSize:20}}>×</button></div><div style={{padding:14,overflowY:"auto"}}>{chats.flatMap(chat=>chat.messages.filter(message=>favoriteMessageIds.includes(message.id)).map(message=>({chat,message}))).length===0 ? <div className="empty">还没有收藏的消息</div> : chats.flatMap(chat=>chat.messages.filter(message=>favoriteMessageIds.includes(message.id)).map(message=>({chat,message}))).map(({chat,message})=><div key={message.id} style={{padding:"10px 4px",borderBottom:"1px solid #f0f1f2"}}><div style={{fontSize:11,color:"#8a9299",marginBottom:5}}>{chat.name} · {message.time}</div><div style={{fontSize:14,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{message.deleted?"这条消息已删除":message.recalled?"消息已撤回":message.type==="image"?"[图片]":message.type==="voice"?"[语音]":message.type==="file"?"[文件]":message.text}</div><div style={{display:"flex",justifyContent:"flex-end",gap:10,marginTop:7}}><button onClick={()=>{setTab("chat");setActiveId(chat.id);setMobileConversation(true);setShowFavorites(false);setSearchJumpId(message.id);}} style={{border:0,background:"transparent",color:"#168b56",fontSize:12}}>查看原消息</button><button onClick={()=>toggleMessageFavorite(message.id)} style={{border:0,background:"transparent",color:"#87918b",fontSize:12}}>取消收藏</button></div></div>)}</div></div></div>}<nav className="bottom-nav">{tabs.map(({key,label,Icon})=><button key={key} className={tab===key?"active":""} onClick={()=>{setTab(key);setMobileConversation(false);}}><Icon size={21}/><span>{label}</span></button>)}</nav>
       </aside>
 
