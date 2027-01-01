@@ -398,7 +398,7 @@ function ChatApp({ session }: { session: any }) {
           <div className="chat-list">
             {loadingChats && <div className="empty">正在加载真实聊天…</div>}
             {!loadingChats && visibleChats.map(chat => <button key={chat.id} className={`chat-row ${activeId === chat.id ? "selected" : ""}`} onClick={() => { setActiveId(chat.id); setMobileConversation(true); }}>
-              <div className="avatar" style={{ background: chat.color }}>{chat.avatar}</div>
+              <div className="avatar" style={{ background: chat.color }}>{chat.avatar_url ? <img src={chat.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : chat.avatar}</div>
               <div className="chat-meta"><div className="chat-top"><strong>{chat.name}</strong><time>{chat.time}</time></div><div className="chat-bottom"><span>{chat.preview}</span></div></div>
             </button>)}
             {!loadingChats && visibleChats.length === 0 && <div className="empty">还没有聊天，点右上角 + 输入好友昵称开始聊天</div>}
@@ -420,7 +420,7 @@ function ChatApp({ session }: { session: any }) {
           <div className="message-area">
             <div className="date-pill">聊天记录</div>
             {active.messages.map(msg=><div key={msg.id} className={`message-line ${msg.mine?"mine":""}`}>
-              {!msg.mine && <div className="avatar small" style={{background:active.color}}>{active.avatar}</div>}
+              {!msg.mine && <div className="avatar small" style={{background:active.color}}>{active.avatar_url ? <img src={active.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : active.avatar}</div>}
               <div className="message-content"><div className="bubble">{msg.text}</div><time>{msg.time}</time></div>
               {msg.mine && <div className="avatar small self">我</div>}
             </div>)}
