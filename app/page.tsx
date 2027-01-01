@@ -128,6 +128,8 @@ function ChatApp({ session }: { session: any }) {
   const localStreamRef = useRef<MediaStream | null>(null);
   const incomingOfferRef = useRef<any>(null);
   const callModeRef = useRef<"audio" | "video">("audio");
+  const callChannelReadyRef = useRef(false);
+  const pendingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const voiceChunks = useRef<Blob[]>([]);
   const chatImageInput = useRef<HTMLInputElement>(null);
@@ -151,14 +153,27 @@ function ChatApp({ session }: { session: any }) {
   async function broadcastCallSignal(payload: any) {
     const channel = callChannelRef.current;
     if (!channel) throw new Error("通话信令尚未连接，请稍后重试。");
+    for (let attempt = 0; !callChannelReadyRef.current && attempt < 100; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    if (!callChannelReadyRef.current) throw new Error("通话信令连接超时，请重新进入聊天后再试。");
     const result = await channel.send({ type: "broadcast", event: "signal", payload });
     if (result !== "ok") throw new Error("通话信令发送失败，请检查网络后重试。");
+  }
+
+  async function applyRemoteDescription(description: RTCSessionDescriptionInit) {
+    const pc = peerConnectionRef.current;
+    if (!pc) return;
+    await pc.setRemoteDescription(new RTCSessionDescription(description));
+    const queued = pendingIceCandidatesRef.current.splice(0);
+    for (const candidate of queued) await pc.addIceCandidate(new RTCIceCandidate(candidate));
   }
 
   function closeCall(sendHangup = false) {
     if (sendHangup) broadcastCallSignal({ type: "hangup" }).catch(() => {});
     peerConnectionRef.current?.close();
     peerConnectionRef.current = null;
+    pendingIceCandidatesRef.current = [];
     localStreamRef.current?.getTracks().forEach(track => track.stop());
     localStreamRef.current = null;
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
@@ -228,7 +243,7 @@ function ChatApp({ session }: { session: any }) {
       if (localVideoRef.current && callModeRef.current === "video") localVideoRef.current.srcObject = stream;
       const pc = makePeerConnection(callModeRef.current);
       stream.getTracks().forEach(track => pc.addTrack(track, stream));
-      await pc.setRemoteDescription(new RTCSessionDescription(offerData.offer));
+      await applyRemoteDescription(offerData.offer);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       await broadcastCallSignal({ type: "answer", answer });
@@ -243,6 +258,7 @@ function ChatApp({ session }: { session: any }) {
     if (!activeId) return;
     const channel = supabase.channel("jianliao-call-" + activeId, { config: { broadcast: { self: false } } });
     callChannelRef.current = channel;
+    callChannelReadyRef.current = false;
     channel.on("broadcast", { event: "signal" }, async ({ payload }: any) => {
       try {
         if (payload?.type === "offer" && callStatus === "idle") {
@@ -250,17 +266,24 @@ function ChatApp({ session }: { session: any }) {
           setCallMode(payload.mode === "video" ? "video" : "audio");
           setCallStatus("incoming");
         } else if (payload?.type === "answer" && peerConnectionRef.current) {
-          await peerConnectionRef.current.setRemoteDescription(new RTCSessionDescription(payload.answer));
-        } else if (payload?.type === "candidate" && peerConnectionRef.current && payload.candidate) {
-          await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(payload.candidate));
+          await applyRemoteDescription(payload.answer);
+        } else if (payload?.type === "candidate" && payload.candidate) {
+          if (peerConnectionRef.current?.remoteDescription) {
+            await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(payload.candidate));
+          } else {
+            pendingIceCandidatesRef.current.push(payload.candidate);
+          }
         } else if (payload?.type === "hangup") {
           closeCall(false);
         }
       } catch (error) {
         setCallError(error instanceof Error ? error.message : "通话信令处理失败。");
       }
-    }).subscribe();
+    }).subscribe((status: string) => {
+      callChannelReadyRef.current = status === "SUBSCRIBED";
+    });
     return () => {
+      callChannelReadyRef.current = false;
       if (callChannelRef.current === channel) callChannelRef.current = null;
       supabase.removeChannel(channel);
       closeCall();
