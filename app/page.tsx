@@ -215,6 +215,9 @@ function ChatApp({ session }: { session: any }) {
     }
     try {
       setCallError("");
+      if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission().catch(() => {});
+      }
       callModeRef.current = mode;
       setCallMode(mode);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: mode === "video" });
@@ -253,6 +256,27 @@ function ChatApp({ session }: { session: any }) {
       setCallError(error instanceof Error ? error.message : "接听失败，请检查设备权限。");
     }
   }
+
+  useEffect(() => {
+    const otherChats = chats.filter(chat => chat.type === "direct" && chat.id !== activeId);
+    if (!otherChats.length) return;
+    const channels = otherChats.map(chat => {
+      const channel = supabase.channel("jianliao-call-" + chat.id, { config: { broadcast: { self: false } } });
+      channel.on("broadcast", { event: "signal" }, ({ payload }: any) => {
+        if (payload?.type !== "offer" || callStatus !== "idle" || incomingOfferRef.current) return;
+        incomingOfferRef.current = payload;
+        setCallMode(payload.mode === "video" ? "video" : "audio");
+        setCallStatus("incoming");
+        setActiveId(chat.id);
+        if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+          const notice = new Notification(chat.name + " 发起了" + (payload.mode === "video" ? "视频" : "语音") + "通话", { body: "点击返回简聊接听" });
+          notice.onclick = () => { window.focus(); setActiveId(chat.id); notice.close(); };
+        }
+      }).subscribe();
+      return channel;
+    });
+    return () => { channels.forEach(channel => supabase.removeChannel(channel)); };
+  }, [chats, activeId, callStatus]);
 
   useEffect(() => {
     if (!activeId) return;
