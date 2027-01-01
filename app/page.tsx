@@ -74,7 +74,7 @@ export default function Home() {
       // Supabase email/password auth needs an email-shaped identifier.
       // The nickname is converted to an internal alias; users never enter an email.
       const nicknameCode = Array.from(normalizedNickname.toLowerCase()).map(ch => ch.codePointAt(0)!.toString(16)).join("");
-      const internalEmail = `u${nicknameCode}@login.jianliao.com`;
+      const internalEmail = `u${nicknameCode}@gmail.com`;
       if (authMode === "signup") {
         const { data, error } = await supabase.auth.signUp({ email: internalEmail, password, options: { data: { nickname: normalizedNickname } } });
         if (error) throw error;
@@ -166,7 +166,7 @@ function ChatApp({ session }: { session: any }) {
         </>}
         {tab === "contacts" && <section className="simple-list"><button>＋　新的朋友 <ChevronRight/></button><button>▦　群聊 <ChevronRight/></button><div className="section-caption">我的好友</div>{["小林","阿宁","周周"].map(n=><button key={n}><span className="mini-avatar">{n[0]}</span>{n}<ChevronRight/></button>)}</section>}
         {tab === "discover" && <section className="simple-list"><button><Compass/>　扫一扫 <ChevronRight/></button><button><Users/>　群聊广场 <ChevronRight/></button></section>}
-        {tab === "me" && <section className="profile-card"><div className="avatar big">简</div><h2>简聊用户</h2><p>账号：{session.user.phone ?? "已登录"}</p><div className="simple-list"><button><UserRound/>　个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
+        {tab === "me" && <section className="profile-card"><div className="avatar big">简</div><h2>简聊用户</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div className="simple-list"><button><UserRound/>　个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
         <nav className="bottom-nav">{tabs.map(({key,label,Icon})=><button key={key} className={tab===key?"active":""} onClick={()=>{setTab(key);setMobileConversation(false);}}><Icon size={21}/><span>{label}</span></button>)}</nav>
       </aside>
 
