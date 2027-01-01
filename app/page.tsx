@@ -121,6 +121,10 @@ function ChatApp({ session }: { session: any }) {
   const [callStatus, setCallStatus] = useState<"idle" | "incoming" | "calling" | "active">("idle");
   const [callMode, setCallMode] = useState<"audio" | "video">("audio");
   const [callError, setCallError] = useState("");
+  const [micMuted, setMicMuted] = useState(false);
+  const [cameraEnabled, setCameraEnabled] = useState(true);
+  const [speakerOutput, setSpeakerOutput] = useState<"default" | "speaker" | "earpiece">("default");
+  const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const callChannelRef = useRef<any>(null);
@@ -175,9 +179,13 @@ function ChatApp({ session }: { session: any }) {
     peerConnectionRef.current = null;
     pendingIceCandidatesRef.current = [];
     localStreamRef.current?.getTracks().forEach(track => track.stop());
+    setMicMuted(false);
+    setCameraEnabled(true);
+    setSpeakerOutput("default");
     localStreamRef.current = null;
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
     incomingOfferRef.current = null;
     setCallStatus("idle");
     setCallError("");
@@ -196,6 +204,10 @@ function ChatApp({ session }: { session: any }) {
       if (remoteVideoRef.current && stream) {
         remoteVideoRef.current.srcObject = stream;
         remoteVideoRef.current.play().catch(() => {});
+      }
+      if (remoteAudioRef.current && stream) {
+        remoteAudioRef.current.srcObject = stream;
+        remoteAudioRef.current.play().catch(() => {});
       }
     };
     pc.onconnectionstatechange = () => {
@@ -232,6 +244,42 @@ function ChatApp({ session }: { session: any }) {
     } catch (error) {
       closeCall();
       setCallError(error instanceof Error ? error.message : "无法发起通话，请检查麦克风和摄像头权限。");
+    }
+  }
+
+  function toggleMicrophone() {
+    const next = !micMuted;
+    localStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !next; });
+    setMicMuted(next);
+  }
+
+  function toggleCamera() {
+    const next = !cameraEnabled;
+    localStreamRef.current?.getVideoTracks().forEach(track => { track.enabled = next; });
+    setCameraEnabled(next);
+  }
+
+  async function toggleSpeakerOutput() {
+    const media = remoteVideoRef.current || remoteAudioRef.current;
+    if (!media || typeof (media as any).setSinkId !== "function") {
+      setCallError("当前浏览器不支持切换扬声器，请使用手机系统的通话音频输出设置。");
+      return;
+    }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const outputs = devices.filter(device => device.kind === "audiooutput");
+      const target = speakerOutput === "speaker"
+        ? outputs.find(device => /earpiece|听筒/i.test(device.label))
+        : outputs.find(device => /speaker|扬声器/i.test(device.label));
+      if (!target) {
+        setCallError("浏览器没有提供可切换的扬声器或听筒设备，请使用手机系统音频设置。");
+        return;
+      }
+      await (media as any).setSinkId(target.deviceId);
+      setSpeakerOutput(speakerOutput === "speaker" ? "earpiece" : "speaker");
+      setCallError("");
+    } catch {
+      setCallError("切换音频输出失败，请检查浏览器设备权限。");
     }
   }
 
@@ -1062,7 +1110,7 @@ function ChatApp({ session }: { session: any }) {
             <div><strong>{active.name}</strong><small>实时消息</small></div>
             <div className="header-actions"><button title={selectionMode ? "取消选择" : "选择消息"} onClick={() => { setSelectionMode(!selectionMode); setSelectedMessageIds([]); }}>{selectionMode ? "取消" : "选择"}</button>{active.type === "group" && <button title="群成员管理" onClick={manageGroup}><Users size={19}/></button>}<button title="语音通话" onClick={()=>startCall("audio")}><Phone size={19}/></button><button title="视频通话" onClick={()=>startCall("video")}><Video size={19}/></button><button title="群聊设置" onClick={editGroup}><MoreHorizontal size={21}/></button></div>
           </header>
-          {callStatus !== "idle" && <div style={{background:"#17231d",color:"#fff",padding:14,display:"flex",flexDirection:"column",gap:10,alignItems:"center",zIndex:3}}><strong>{callStatus === "incoming" ? (callMode === "video" ? "收到视频通话" : "收到语音通话") : callStatus === "active" ? "通话已接通" : "正在连接通话…"}</strong>{callMode === "video" && <div style={{display:"flex",gap:8,width:"100%",justifyContent:"center"}}><video ref={remoteVideoRef} autoPlay playsInline style={{width:"48%",maxHeight:180,background:"#000",borderRadius:10}}/><video ref={localVideoRef} autoPlay muted playsInline style={{width:"30%",maxHeight:130,background:"#000",borderRadius:10}}/></div>}{callStatus === "incoming" && <button onClick={acceptCall} style={{border:0,borderRadius:20,padding:"9px 22px",background:"#16a36a",color:"#fff"}}>接听</button>}<button onClick={()=>closeCall(true)} style={{border:0,borderRadius:20,padding:"9px 22px",background:"#e5484d",color:"#fff"}}>{callStatus === "incoming" ? "拒绝" : "挂断"}</button>{callError && <small>{callError}</small>}</div>}
+          {callStatus !== "idle" && <div style={{background:"#17231d",color:"#fff",padding:14,display:"flex",flexDirection:"column",gap:10,alignItems:"center",zIndex:3}}><strong>{callStatus === "incoming" ? (callMode === "video" ? "收到视频通话" : "收到语音通话") : callStatus === "active" ? "通话已接通" : "正在连接通话…"}</strong><audio ref={remoteAudioRef} autoPlay/><>{callMode === "video" && <div style={{display:"flex",gap:8,width:"100%",justifyContent:"center"}}><video ref={remoteVideoRef} autoPlay playsInline style={{width:"48%",maxHeight:180,background:"#000",borderRadius:10}}/><video ref={localVideoRef} autoPlay muted playsInline style={{width:"30%",maxHeight:130,background:"#000",borderRadius:10}}/></div>}</>{callStatus === "incoming" && <button onClick={acceptCall} style={{border:0,borderRadius:20,padding:"9px 22px",background:"#16a36a",color:"#fff"}}>接听</button>}{callStatus !== "incoming" && <div style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"center"}}><button onClick={toggleMicrophone} style={{border:0,borderRadius:18,padding:"8px 12px"}}>{micMuted ? "开启麦克风" : "静音麦克风"}</button>{callMode === "video" && <button onClick={toggleCamera} style={{border:0,borderRadius:18,padding:"8px 12px"}}>{cameraEnabled ? "关闭摄像头" : "开启摄像头"}</button>}<button onClick={toggleSpeakerOutput} style={{border:0,borderRadius:18,padding:"8px 12px"}}>{speakerOutput === "speaker" ? "切换听筒" : "切换扬声器"}</button></div>}<button onClick={()=>closeCall(true)} style={{border:0,borderRadius:20,padding:"9px 22px",background:"#e5484d",color:"#fff"}}>{callStatus === "incoming" ? "拒绝" : "挂断"}</button>{callError && <small>{callError}</small>}</div>}
           <div className="message-area">
             <div className="date-pill">聊天记录</div>
             {active.messages.map(msg=>{
