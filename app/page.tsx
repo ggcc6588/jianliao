@@ -109,6 +109,9 @@ function ChatApp({ session }: { session: any }) {
   const [loadingChats, setLoadingChats] = useState(true);
   const [chatError, setChatError] = useState("");
   const [myProfile, setMyProfile] = useState<any>(null);
+  const [posts, setPosts] = useState<any[]>([]);
+  const [postsLoading, setPostsLoading] = useState(false);
+  const [userIdPlaceholder, setUserIdPlaceholder] = useState("");
   const userId = session.user.id;
   const active = chats.find(c => c.id === activeId) ?? chats[0];
   const visibleChats = useMemo(() => chats.filter(c => c.name.toLowerCase().includes(query.toLowerCase())), [chats, query]);
@@ -135,6 +138,38 @@ function ChatApp({ session }: { session: any }) {
     setMyProfile(data);
     setChatError("个人资料已更新。");
   }
+
+  async function loadPosts() {
+    setPostsLoading(true);
+    const { data, error } = await supabase.from("posts")
+      .select("id,user_id,title,正文").order("id", { ascending: false }).limit(50);
+    if (error) { setChatError(error.message); setPostsLoading(false); return; }
+    const ids = [...new Set((data ?? []).map((p: any) => p.user_id))];
+    const { data: profiles } = ids.length
+      ? await supabase.from("profiles").select("id,display_name,avatar_url").in("id", ids)
+      : { data: [] as any[] };
+    const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
+    setPosts((data ?? []).map((p: any) => ({ ...p, author: profileMap.get(p.user_id) })));
+    setPostsLoading(false);
+  }
+
+  async function createPost() {
+    const title = window.prompt("给这条动态起个标题（可留空）", "");
+    if (title === null) return;
+    const body = window.prompt("写下你想分享的内容", "");
+    if (body === null) return;
+    if (!body.trim()) { setChatError("动态内容不能为空。"); return; }
+    const { error } = await supabase.from("posts").insert({
+      user_id: userId, title: title.trim(), "正文": body.trim()
+    });
+    if (error) { setChatError(error.message); return; }
+    await loadPosts();
+    setChatError("动态发布成功。");
+  }
+
+  useEffect(() => {
+    if (tab === "discover") loadPosts();
+  }, [tab]);
 
   async function loadChats() {
     setChatError("");
@@ -441,7 +476,23 @@ function ChatApp({ session }: { session: any }) {
           </div>
         </>}
         {tab === "contacts" && <section className="simple-list"><div className="section-caption">新的好友申请</div>{friendRequests.map(r=><div className="friend-row" key={r.id}><span className="mini-avatar">{(r.person?.display_name||"简").slice(0,1)}</span><span>{r.person?.display_name||"用户"}<small>　请求添加你为好友</small></span><button onClick={()=>acceptFriendRequest(r.id)}>接受</button></div>)}{friendRequests.length===0 && <div className="empty">暂无新的好友申请</div>}<div className="section-caption">我的好友（{friends.length}）</div>{friends.map(f=><button key={f.id} onClick={()=>f.person && openPersonChat(f.person)}><span className="mini-avatar">{(f.person?.display_name||"简").slice(0,1)}</span>{f.person?.display_name||"好友"}<span>发消息　<ChevronRight/></span></button>)}<div className="section-caption">搜索并添加好友</div><label className="search"><Search size={17}/><input value={peopleQuery} onChange={e=>setPeopleQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")searchPeople();}} placeholder="搜索用户昵称"/></label><button onClick={searchPeople}><Search size={17}/>　搜索用户</button>{peopleBusy && <div className="empty">正在搜索…</div>}{people.map(person=><div className="friend-row" key={person.id}><span className="mini-avatar">{(person.display_name||"简").slice(0,1)}</span><span>{person.display_name||"未设置昵称"}{person.bio ? <small>　{person.bio}</small> : null}</span><button onClick={()=>sendFriendRequest(person)}>加好友</button><button onClick={()=>openPersonChat(person)}>发消息</button></div>)}{!peopleBusy && peopleQuery.trim() && people.length===0 && <div className="empty">没有找到用户，试试完整昵称。</div>}<div className="section-caption">最近聊天</div>{chats.map(c=><button key={c.id} onClick={()=>{setTab("chat");setActiveId(c.id);setMobileConversation(true);}}><span className="mini-avatar">{c.avatar}</span>{c.name}<ChevronRight/></button>)}</section>}
-        {tab === "discover" && <section className="simple-list"><button><Compass/>　扫一扫 <ChevronRight/></button><button><Users/>　群聊广场 <ChevronRight/></button></section>}
+        {tab === "discover" && <section className="simple-list" style={{overflowY:"auto",paddingBottom:24}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"12px 16px"}}>
+            <strong style={{fontSize:18}}>朋友圈</strong>
+            <button onClick={createPost} style={{border:0,borderRadius:18,background:"#16a36a",color:"#fff",padding:"9px 16px",fontWeight:600}}>＋ 发布动态</button>
+          </div>
+          {postsLoading && <div className="empty">正在加载动态…</div>}
+          {!postsLoading && posts.length===0 && <div className="empty">还没有动态，来发布第一条吧。</div>}
+          {posts.map(post=><article key={post.id} style={{padding:"16px",borderBottom:"1px solid #eef0f2"}}>
+            <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
+              <div className="mini-avatar">{(post.author?.display_name || "简").slice(0,1)}</div>
+              <div><strong>{post.author?.display_name || "简聊用户"}</strong><div style={{fontSize:12,color:"#999"}}>简聊动态</div></div>
+            </div>
+            {post.title && <strong style={{display:"block",marginBottom:6}}>{post.title}</strong>}
+            <p style={{margin:"0 0 12px",lineHeight:1.7,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{post["正文"]}</p>
+            <div style={{fontSize:12,color:"#9aa0a6"}}>动态 #{post.id}</div>
+          </article>)}
+        </section>}
         {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p>{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
         <nav className="bottom-nav">{tabs.map(({key,label,Icon})=><button key={key} className={tab===key?"active":""} onClick={()=>{setTab(key);setMobileConversation(false);}}><Icon size={21}/><span>{label}</span></button>)}</nav>
       </aside>
