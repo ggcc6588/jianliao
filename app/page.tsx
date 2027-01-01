@@ -100,6 +100,7 @@ function ChatApp({ session }: { session: any }) {
   const [activeId, setActiveId] = useState("");
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [unreadReady, setUnreadReady] = useState(false);
+  const [pinnedChatIds, setPinnedChatIds] = useState<string[]>([]);
   const activeIdRef = useRef(activeId);
   const readMarkedRef = useRef<Set<string>>(new Set());
   const [query, setQuery] = useState("");
@@ -173,6 +174,18 @@ function ChatApp({ session }: { session: any }) {
   }, [activeId, chats, userId]);
   useEffect(() => {
     try {
+      const savedPins = window.localStorage.getItem("jianliao-pinned-" + userId);
+      if (savedPins) setPinnedChatIds(JSON.parse(savedPins));
+    } catch {}
+  }, [userId]);
+  useEffect(() => {
+    try { window.localStorage.setItem("jianliao-pinned-" + userId, JSON.stringify(pinnedChatIds)); } catch {}
+  }, [pinnedChatIds, userId]);
+  function toggleChatPin(chatId: string) {
+    setPinnedChatIds(current => current.includes(chatId) ? current.filter(id => id !== chatId) : [chatId, ...current]);
+  }
+  useEffect(() => {
+    try {
       const saved = window.localStorage.getItem("jianliao-unread-" + userId);
       if (saved) setUnreadCounts(JSON.parse(saved));
     } catch {}
@@ -196,9 +209,9 @@ function ChatApp({ session }: { session: any }) {
 
   const visibleChats = useMemo(() => {
     const keyword = query.trim().toLowerCase();
-    if (!keyword) return chats;
-    return chats.filter(chat => chat.name.toLowerCase().includes(keyword) || chat.messages.some(message => !message.recalled && message.text.toLowerCase().includes(keyword)));
-  }, [chats, query]);
+    const filtered = !keyword ? chats : chats.filter(chat => chat.name.toLowerCase().includes(keyword) || chat.messages.some(message => !message.recalled && message.text.toLowerCase().includes(keyword)));
+    return [...filtered].sort((a, b) => Number(pinnedChatIds.includes(b.id)) - Number(pinnedChatIds.includes(a.id)));
+  }, [chats, query, pinnedChatIds]);
   async function copyMessageText(message: Message) {
     try {
       await navigator.clipboard.writeText(message.text);
@@ -1255,7 +1268,7 @@ function ChatApp({ session }: { session: any }) {
             {loadingChats && <div className="empty">正在加载真实聊天…</div>}
             {!loadingChats && visibleChats.map(chat => <button key={chat.id} className={`chat-row ${activeId === chat.id ? "selected" : ""}`} onClick={() => { const keyword = query.trim().toLowerCase(); const match = keyword ? chat.messages.find(message => !message.recalled && message.text.toLowerCase().includes(keyword)) : null; setSearchJumpId(match?.id ?? null); setActiveId(chat.id); setUnreadCounts(current => ({ ...current, [chat.id]: 0 })); setMobileConversation(true); }}>
               <div className="avatar" style={{ background: chat.color }}>{chat.avatar_url ? <img src={chat.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : chat.avatar}</div>
-              <div className="chat-meta"><div className="chat-top"><strong>{chat.name}</strong><span style={{display:"flex",alignItems:"center",gap:8}}>{(unreadCounts[chat.id] ?? 0) > 0 && <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:10,background:"#e5484d",color:"#fff",fontSize:11,lineHeight:"18px",textAlign:"center"}}>{(unreadCounts[chat.id] ?? 0) > 99 ? "99+" : unreadCounts[chat.id]}</span>}<time>{chat.time}</time></span></div><div className="chat-bottom"><span>{query.trim() && !chat.name.toLowerCase().includes(query.trim().toLowerCase()) ? `匹配到 ${chat.messages.filter(message => !message.recalled && message.text.toLowerCase().includes(query.trim().toLowerCase())).length} 条聊天记录` : chat.preview}</span></div></div>
+              <div className="chat-meta"><div className="chat-top"><strong>{pinnedChatIds.includes(chat.id) && <span style={{color:"#07a45b",fontSize:12,marginRight:5}}>📌</span>}{chat.name}</strong><span style={{display:"flex",alignItems:"center",gap:8}}><span role="button" tabIndex={0} title={pinnedChatIds.includes(chat.id) ? "取消置顶" : "置顶聊天"} onClick={event => { event.stopPropagation(); toggleChatPin(chat.id); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); toggleChatPin(chat.id); } }} style={{fontSize:11,color:pinnedChatIds.includes(chat.id) ? "#07a45b" : "#89938d",padding:"3px 4px"}}>{pinnedChatIds.includes(chat.id) ? "取消置顶" : "置顶"}</span>{(unreadCounts[chat.id] ?? 0) > 0 && <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:10,background:"#e5484d",color:"#fff",fontSize:11,lineHeight:"18px",textAlign:"center"}}>{(unreadCounts[chat.id] ?? 0) > 99 ? "99+" : unreadCounts[chat.id]}</span>}<time>{chat.time}</time></span></div><div className="chat-bottom"><span>{query.trim() && !chat.name.toLowerCase().includes(query.trim().toLowerCase()) ? `匹配到 ${chat.messages.filter(message => !message.recalled && message.text.toLowerCase().includes(query.trim().toLowerCase())).length} 条聊天记录` : chat.preview}</span></div></div>
             </button>)}
             {!loadingChats && visibleChats.length === 0 && <div className="empty">还没有聊天，点右上角 + 输入好友昵称开始聊天</div>}
           </div>
