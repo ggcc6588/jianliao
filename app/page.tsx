@@ -111,6 +111,10 @@ function ChatApp({ session }: { session: any }) {
   const [followListBusy, setFollowListBusy] = useState(false);
   const [draft, setDraft] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const mediaRecorder = useRef<MediaRecorder | null>(null);
+  const voiceChunks = useRef<Blob[]>([]);
   const chatImageInput = useRef<HTMLInputElement>(null);
   const [mobileConversation, setMobileConversation] = useState(false);
   const [loadingChats, setLoadingChats] = useState(true);
@@ -358,7 +362,7 @@ function ChatApp({ session }: { session: any }) {
     if (messageError) { setChatError(messageError.message); setLoadingChats(false); return; }
     const imageUrls = new Map<string, string>();
     for (const row of rows ?? []) {
-      if (row.message_type === "image" && row.content) {
+      if ((row.message_type === "image" || row.message_type === "voice") && row.content) {
         const { data: signed } = await supabase.storage.from("post-images").createSignedUrl(row.content, 60 * 60);
         if (signed?.signedUrl) imageUrls.set(row.id, signed.signedUrl);
       }
@@ -375,7 +379,7 @@ function ChatApp({ session }: { session: any }) {
         preview: last ? (last.recalled_at ? "消息已撤回" : last.content || "新消息") : "开始聊天吧",
         time: last ? new Date(last.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : "",
         messages: msgs.map((m: any) => ({
-          id: m.id, text: m.recalled_at ? "消息已撤回" : (m.message_type === "image" ? (imageUrls.get(m.id) ?? "") : (m.content ?? "")),
+          id: m.id, text: m.recalled_at ? "消息已撤回" : ((m.message_type === "image" || m.message_type === "voice") ? (imageUrls.get(m.id) ?? "") : (m.content ?? "")),
           type: m.message_type ?? "text",
           mine: m.sender_id === userId,
           recalled: Boolean(m.recalled_at),
@@ -423,6 +427,61 @@ function ChatApp({ session }: { session: any }) {
     });
     if (error) { setDraft(value); setChatError(error.message); return; }
     await loadChats();
+  }
+
+  async function startVoiceRecording() {
+    if (!active || recording || voiceBusy) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setChatError("当前浏览器不支持录音，请使用最新版 Chrome。");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const preferred = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"];
+      const mimeType = preferred.find(type => MediaRecorder.isTypeSupported(type));
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      voiceChunks.current = [];
+      recorder.ondataavailable = event => { if (event.data.size) voiceChunks.current.push(event.data); };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach(track => track.stop());
+        const blob = new Blob(voiceChunks.current, { type: recorder.mimeType || "audio/webm" });
+        voiceChunks.current = [];
+        if (blob.size > 10 * 1024 * 1024) { setChatError("语音消息不能超过 10MB。"); return; }
+        if (blob.size < 1000) { setChatError("录音时间太短，请重新录制。"); return; }
+        setVoiceBusy(true);
+        const extension = blob.type.includes("ogg") ? "ogg" : blob.type.includes("mp4") ? "m4a" : "webm";
+        const path = userId + "/chat/voice-" + crypto.randomUUID() + "." + extension;
+        const { error: uploadError } = await supabase.storage.from("post-images").upload(path, blob, {
+          contentType: blob.type || "audio/webm", upsert: false
+        });
+        if (uploadError) { setChatError("语音上传失败：" + uploadError.message); setVoiceBusy(false); return; }
+        const { error: messageError } = await supabase.from("messages").insert({
+          conversation_id: active.id, sender_id: userId, message_type: "voice", content: path
+        });
+        if (messageError) {
+          await supabase.storage.from("post-images").remove([path]);
+          setChatError("语音发送失败：" + messageError.message);
+          setVoiceBusy(false);
+          return;
+        }
+        await loadChats();
+        setVoiceBusy(false);
+      };
+      mediaRecorder.current = recorder;
+      recorder.start();
+      setRecording(true);
+      setChatError("正在录音，再点一次麦克风结束并发送。");
+    } catch (error) {
+      setChatError(error instanceof Error ? "无法开始录音：" + error.message : "无法访问麦克风，请检查浏览器权限。");
+    }
+  }
+
+  function stopVoiceRecording() {
+    if (!mediaRecorder.current || mediaRecorder.current.state === "inactive") return;
+    mediaRecorder.current.stop();
+    mediaRecorder.current = null;
+    setRecording(false);
+    setChatError("正在发送语音…");
   }
 
   async function sendChatImage(file?: File) {
@@ -747,7 +806,7 @@ function ChatApp({ session }: { session: any }) {
             </div>)}
           </div>
           <footer className="composer">
-            <button title="语音消息"><Mic/></button>
+            <button title={recording ? "结束录音并发送" : "录制语音消息"} onClick={recording ? stopVoiceRecording : startVoiceRecording} disabled={voiceBusy || imageBusy} style={recording ? {color:"#e5484d"} : undefined}><Mic/></button>
             <input value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")sendMessage();}} placeholder="发送消息…"/>
             <button title="表情"><Smile/></button><button title="发送图片" onClick={() => chatImageInput.current?.click()} disabled={imageBusy}><ImageIcon/></button><input ref={chatImageInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={e => { const file = e.target.files?.[0]; if (file) sendChatImage(file); e.currentTarget.value = ""; }}/><button title="文件"><Paperclip/></button>
             <button className="send-button" onClick={sendMessage} disabled={!draft.trim()}><Send size={18}/></button>
