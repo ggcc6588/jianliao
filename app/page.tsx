@@ -102,6 +102,8 @@ function ChatApp({ session }: { session: any }) {
   const [peopleQuery, setPeopleQuery] = useState("");
   const [people, setPeople] = useState<any[]>([]);
   const [peopleBusy, setPeopleBusy] = useState(false);
+  const [friendRequests, setFriendRequests] = useState<any[]>([]);
+  const [friends, setFriends] = useState<any[]>([]);
   const [draft, setDraft] = useState("");
   const [mobileConversation, setMobileConversation] = useState(false);
   const [loadingChats, setLoadingChats] = useState(true);
@@ -173,6 +175,48 @@ function ChatApp({ session }: { session: any }) {
     await loadChats();
   }
 
+  async function loadFriends() {
+    const { data: requests, error: requestError } = await supabase.from("friend_requests")
+      .select("id,requester_id,recipient_id,status,created_at")
+      .eq("recipient_id", userId).eq("status", "pending").order("created_at", { ascending: false });
+    if (requestError) { setChatError(requestError.message); return; }
+    const { data: accepted, error: acceptedError } = await supabase.from("friend_requests")
+      .select("id,requester_id,recipient_id,status")
+      .eq("status", "accepted").or(`requester_id.eq.${userId},recipient_id.eq.${userId}`);
+    if (acceptedError) { setChatError(acceptedError.message); return; }
+    const profileIds = [...new Set([...(requests ?? []).map((r: any) => r.requester_id), ...(accepted ?? []).map((r: any) => r.requester_id === userId ? r.recipient_id : r.requester_id)])];
+    const { data: profiles, error: profileError } = profileIds.length
+      ? await supabase.from("profiles").select("id,display_name,avatar_url").in("id", profileIds)
+      : { data: [], error: null as any };
+    if (profileError) { setChatError(profileError.message); return; }
+    const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
+    setFriendRequests((requests ?? []).map((r: any) => ({ ...r, person: profileMap.get(r.requester_id) })));
+    setFriends((accepted ?? []).map((r: any) => {
+      const friendId = r.requester_id === userId ? r.recipient_id : r.requester_id;
+      return { ...r, person: profileMap.get(friendId) };
+    }).filter((r: any) => r.person));
+  }
+
+  async function sendFriendRequest(person: any) {
+    const { data: existing, error: existingError } = await supabase.from("friend_requests")
+      .select("id,status").or(`and(requester_id.eq.${userId},recipient_id.eq.${person.id}),and(requester_id.eq.${person.id},recipient_id.eq.${userId})`).limit(1);
+    if (existingError) { setChatError(existingError.message); return; }
+    if (existing?.some((r: any) => r.status === "pending" || r.status === "accepted")) {
+      setChatError(existing.some((r: any) => r.status === "accepted") ? "你们已经是好友了。" : "好友申请已存在，请等待对方处理。");
+      return;
+    }
+    const { error } = await supabase.from("friend_requests").insert({ requester_id: userId, recipient_id: person.id, status: "pending" });
+    if (error) { setChatError(error.message); return; }
+    setChatError("好友申请已发送。");
+    await loadFriends();
+  }
+
+  async function acceptFriendRequest(requestId: string) {
+    const { error } = await supabase.from("friend_requests").update({ status: "accepted" }).eq("id", requestId).eq("recipient_id", userId);
+    if (error) { setChatError(error.message); return; }
+    await loadFriends();
+  }
+
   async function searchPeople() {
     const value = peopleQuery.trim();
     if (!value) { setPeople([]); return; }
@@ -242,7 +286,7 @@ function ChatApp({ session }: { session: any }) {
             {!loadingChats && visibleChats.length === 0 && <div className="empty">还没有聊天，点右上角 + 输入好友昵称开始聊天</div>}
           </div>
         </>}
-        {tab === "contacts" && <section className="simple-list"><label className="search"><Search size={17}/><input value={peopleQuery} onChange={e=>setPeopleQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")searchPeople();}} placeholder="搜索用户昵称"/></label><button onClick={searchPeople}><Search size={17}/>　搜索用户</button>{peopleBusy && <div className="empty">正在搜索…</div>}{people.map(person=><button key={person.id} onClick={()=>openPersonChat(person)}><span className="mini-avatar">{(person.display_name||"简").slice(0,1)}</span><span>{person.display_name||"未设置昵称"}{person.bio ? <small>　{person.bio}</small> : null}</span><span>发消息　<ChevronRight/></span></button>)}{!peopleBusy && peopleQuery.trim() && people.length===0 && <div className="empty">没有找到用户，试试完整昵称。</div>}<div className="section-caption">最近聊天</div>{chats.map(c=><button key={c.id} onClick={()=>{setTab("chat");setActiveId(c.id);setMobileConversation(true);}}><span className="mini-avatar">{c.avatar}</span>{c.name}<ChevronRight/></button>)}</section>}
+        {tab === "contacts" && <section className="simple-list"><div className="section-caption">新的好友申请</div>{friendRequests.map(r=><div className="friend-row" key={r.id}><span className="mini-avatar">{(r.person?.display_name||"简").slice(0,1)}</span><span>{r.person?.display_name||"用户"}<small>　请求添加你为好友</small></span><button onClick={()=>acceptFriendRequest(r.id)}>接受</button></div>)}{friendRequests.length===0 && <div className="empty">暂无新的好友申请</div>}<div className="section-caption">我的好友（{friends.length}）</div>{friends.map(f=><button key={f.id} onClick={()=>f.person && openPersonChat(f.person)}><span className="mini-avatar">{(f.person?.display_name||"简").slice(0,1)}</span>{f.person?.display_name||"好友"}<span>发消息　<ChevronRight/></span></button>)}<div className="section-caption">搜索并添加好友</div><label className="search"><Search size={17}/><input value={peopleQuery} onChange={e=>setPeopleQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")searchPeople();}} placeholder="搜索用户昵称"/></label><button onClick={searchPeople}><Search size={17}/>　搜索用户</button>{peopleBusy && <div className="empty">正在搜索…</div>}{people.map(person=><div className="friend-row" key={person.id}><span className="mini-avatar">{(person.display_name||"简").slice(0,1)}</span><span>{person.display_name||"未设置昵称"}{person.bio ? <small>　{person.bio}</small> : null}</span><button onClick={()=>sendFriendRequest(person)}>加好友</button><button onClick={()=>openPersonChat(person)}>发消息</button></div>)}{!peopleBusy && peopleQuery.trim() && people.length===0 && <div className="empty">没有找到用户，试试完整昵称。</div>}<div className="section-caption">最近聊天</div>{chats.map(c=><button key={c.id} onClick={()=>{setTab("chat");setActiveId(c.id);setMobileConversation(true);}}><span className="mini-avatar">{c.avatar}</span>{c.name}<ChevronRight/></button>)}</section>}
         {tab === "discover" && <section className="simple-list"><button><Compass/>　扫一扫 <ChevronRight/></button><button><Users/>　群聊广场 <ChevronRight/></button></section>}
         {tab === "me" && <section className="profile-card"><div className="avatar big">简</div><h2>{session.user.user_metadata?.nickname ?? "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div className="simple-list"><button><UserRound/>　个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
         <nav className="bottom-nav">{tabs.map(({key,label,Icon})=><button key={key} className={tab===key?"active":""} onClick={()=>{setTab(key);setMobileConversation(false);}}><Icon size={21}/><span>{label}</span></button>)}</nav>
