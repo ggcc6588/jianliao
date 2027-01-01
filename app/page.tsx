@@ -652,7 +652,7 @@ function ChatApp({ session }: { session: any }) {
         window.alert("当前浏览器暂不支持网页推送通知。");
         return;
       }
-      const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      const publicKey = "BMkBWlKUEK2MiuhlV9Ozt3h8LwsXWQ7XcgGEQvPdw7s20XJSDUlagYLQPbYj8Im1iJ3LswJ6cVKLH9oPYKqPErI";
       if (!publicKey) {
         window.alert("推送服务还在配置中，暂时不能开启。");
         return;
