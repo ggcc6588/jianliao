@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Users, Compass, UserRound, Plus, Search, Phone, Video, Paperclip, Smile, Mic, ArrowLeft, MoreHorizontal, Send, Image as ImageIcon, Bell, Shield, ChevronRight, LogOut } from "lucide-react";
 import { supabase } from "../lib/supabase";
 
-type Message = { id: string; text: string; mine: boolean; recalled: boolean; time: string };
+type Message = { id: string; text: string; type: string; mine: boolean; recalled: boolean; time: string };
 type Chat = { id: string; name: string; avatar: string; avatar_url: string | null; color: string; preview: string; time: string; type: string; created_by: string | null; messages: Message[] };
 
 const tabs = [
@@ -110,6 +110,8 @@ function ChatApp({ session }: { session: any }) {
   const [followList, setFollowList] = useState<any[]>([]);
   const [followListBusy, setFollowListBusy] = useState(false);
   const [draft, setDraft] = useState("");
+  const [imageBusy, setImageBusy] = useState(false);
+  const chatImageInput = useRef<HTMLInputElement>(null);
   const [mobileConversation, setMobileConversation] = useState(false);
   const [loadingChats, setLoadingChats] = useState(true);
   const [chatError, setChatError] = useState("");
@@ -351,9 +353,16 @@ function ChatApp({ session }: { session: any }) {
       : { data: [] as any[] };
     const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
     const { data: rows, error: messageError } = await supabase.from("messages")
-      .select("id,conversation_id,sender_id,content,created_at,recalled_at")
+      .select("id,conversation_id,sender_id,content,message_type,created_at,recalled_at")
       .in("conversation_id", ids).order("created_at", { ascending: true });
     if (messageError) { setChatError(messageError.message); setLoadingChats(false); return; }
+    const imageUrls = new Map<string, string>();
+    for (const row of rows ?? []) {
+      if (row.message_type === "image" && row.content) {
+        const { data: signed } = await supabase.storage.from("post-images").createSignedUrl(row.content, 60 * 60);
+        if (signed?.signedUrl) imageUrls.set(row.id, signed.signedUrl);
+      }
+    }
     const nextChats: Chat[] = (conversations ?? []).map((conv: any) => {
       const members = (memberRows ?? []).filter((m: any) => m.conversation_id === conv.id && m.user_id !== userId);
       const peer = profileMap.get(members[0]?.user_id) as any;
@@ -366,7 +375,8 @@ function ChatApp({ session }: { session: any }) {
         preview: last ? (last.recalled_at ? "消息已撤回" : last.content || "新消息") : "开始聊天吧",
         time: last ? new Date(last.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : "",
         messages: msgs.map((m: any) => ({
-          id: m.id, text: m.recalled_at ? "消息已撤回" : (m.content ?? ""),
+          id: m.id, text: m.recalled_at ? "消息已撤回" : (m.message_type === "image" ? (imageUrls.get(m.id) ?? "") : (m.content ?? "")),
+          type: m.message_type ?? "text",
           mine: m.sender_id === userId,
           recalled: Boolean(m.recalled_at),
           time: new Date(m.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
@@ -413,6 +423,20 @@ function ChatApp({ session }: { session: any }) {
     });
     if (error) { setDraft(value); setChatError(error.message); return; }
     await loadChats();
+  }
+
+  async function sendChatImage(file?: File) {
+    if (!file || !active) return;
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) { setChatError("聊天图片只支持 JPG、PNG、WEBP 或 GIF。"); return; }
+    if (file.size > 5 * 1024 * 1024) { setChatError("图片不能超过 5MB。"); return; }
+    setImageBusy(true); setChatError("");
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const path = userId + "/chat/" + crypto.randomUUID() + "-" + safeName;
+    const { error: uploadError } = await supabase.storage.from("post-images").upload(path, file, { contentType: file.type, upsert: false });
+    if (uploadError) { setChatError(uploadError.message); setImageBusy(false); return; }
+    const { error: messageError } = await supabase.from("messages").insert({ conversation_id: active.id, sender_id: userId, message_type: "image", content: path });
+    if (messageError) { await supabase.storage.from("post-images").remove([path]); setChatError(messageError.message); setImageBusy(false); return; }
+    await loadChats(); setImageBusy(false);
   }
 
   async function loadFriends() {
@@ -718,14 +742,14 @@ function ChatApp({ session }: { session: any }) {
             <div className="date-pill">聊天记录</div>
             {active.messages.map(msg=><div key={msg.id} className={`message-line ${msg.mine?"mine":""}`}>
               {!msg.mine && <div className="avatar small" style={{background:active.color}}>{active.avatar_url ? <img src={active.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : active.avatar}</div>}
-              <div className="message-content"><div className="bubble" onClick={() => msg.mine && !msg.recalled && recallMessage(msg.id)} title={msg.mine && !msg.recalled ? "点击撤回这条消息" : undefined} style={msg.mine && !msg.recalled ? {cursor:"pointer"} : undefined}>{msg.text}</div><time>{msg.time}{msg.mine && !msg.recalled ? " · 点击消息可撤回" : ""}</time></div>
+              <div className="message-content"><div className="bubble" onClick={() => msg.mine && !msg.recalled && recallMessage(msg.id)} title={msg.mine && !msg.recalled ? "点击撤回这条消息" : undefined} style={msg.mine && !msg.recalled ? {cursor:"pointer"} : undefined}>{msg.type === "image" && !msg.recalled ? <img src={msg.text} alt="聊天图片" style={{display:"block",maxWidth:"min(220px,60vw)",maxHeight:260,objectFit:"contain",borderRadius:8}}/> : msg.text}</div><time>{msg.time}{msg.mine && !msg.recalled ? " · 点击消息可撤回" : ""}</time></div>
               {msg.mine && <div className="avatar small self">我</div>}
             </div>)}
           </div>
           <footer className="composer">
             <button title="语音消息"><Mic/></button>
             <input value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")sendMessage();}} placeholder="发送消息…"/>
-            <button title="表情"><Smile/></button><button title="图片"><ImageIcon/></button><button title="文件"><Paperclip/></button>
+            <button title="表情"><Smile/></button><button title="发送图片" onClick={() => chatImageInput.current?.click()} disabled={imageBusy}><ImageIcon/></button><input ref={chatImageInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={e => { const file = e.target.files?.[0]; if (file) sendChatImage(file); e.currentTarget.value = ""; }}/><button title="文件"><Paperclip/></button>
             <button className="send-button" onClick={sendMessage} disabled={!draft.trim()}><Send size={18}/></button>
           </footer>
         </> : <div className="placeholder"><div className="avatar big">简</div><h2>{loadingChats ? "正在加载聊天" : "还没有聊天"}</h2><p>点击左上方的 +，输入好友昵称即可发起聊天。</p><button className="auth-submit" onClick={createChat}>发起新聊天</button></div> : <div className="placeholder"><div className="avatar big">简</div><h2>{tabs.find(t=>t.key===tab)?.label}</h2><p>这里将继续完善。</p></div>}
