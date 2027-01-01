@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Users, Compass, UserRound, Plus, Search, Phone, Video, Paperclip, Smile, Mic, ArrowLeft, MoreHorizontal, Send, Image as ImageIcon, Bell, Shield, ChevronRight, LogOut } from "lucide-react";
 import { supabase } from "../lib/supabase";
 
-type Message = { id: string; text: string; type: string; fileName?: string; mine: boolean; recalled: boolean; deleted: boolean; time: string; readCount?: number; reactions?: Array<{ reaction: string; count: number; mine: boolean }> };
+type Message = { id: string; text: string; type: string; replyTo?: string | null; fileName?: string; mine: boolean; recalled: boolean; deleted: boolean; time: string; readCount?: number; reactions?: Array<{ reaction: string; count: number; mine: boolean }> };
 type Chat = { id: string; name: string; avatar: string; avatar_url: string | null; color: string; preview: string; time: string; type: string; created_by: string | null; messages: Message[] };
 
 const tabs = [
@@ -116,6 +116,7 @@ function ChatApp({ session }: { session: any }) {
   const [followList, setFollowList] = useState<any[]>([]);
   const [followListBusy, setFollowListBusy] = useState(false);
   const [draft, setDraft] = useState("");
+  const [replyToId, setReplyToId] = useState<string | null>(null);
   const [typingText, setTypingText] = useState("");
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -828,7 +829,7 @@ function ChatApp({ session }: { session: any }) {
       : { data: [] as any[] };
     const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
     const { data: rows, error: messageError } = await supabase.from("messages")
-      .select("id,conversation_id,sender_id,content,message_type,created_at,recalled_at,deleted_at")
+      .select("id,conversation_id,sender_id,content,message_type,created_at,recalled_at,deleted_at,reply_to")
       .in("conversation_id", ids).order("created_at", { ascending: true });
     if (messageError) { setChatError(messageError.message); setLoadingChats(false); return; }
     const ownMessageIds = (rows ?? []).filter((row: any) => row.sender_id === userId).map((row: any) => row.id);
@@ -874,6 +875,7 @@ function ChatApp({ session }: { session: any }) {
         messages: msgs.map((m: any) => ({
           id: m.id, text: m.deleted_at ? "这条消息已删除" : m.recalled_at ? "消息已撤回" : ((m.message_type === "image" || m.message_type === "voice" || m.message_type === "file" || m.message_type === "forward") ? (imageUrls.get(m.id) ?? m.content ?? "") : (m.content ?? "")),
           type: m.message_type ?? "text",
+          replyTo: m.reply_to ?? null,
           fileName: m.message_type === "file" ? decodeURIComponent((m.content ?? "").split("/").pop()?.replace(/^file-[0-9a-f-]{36}-/, "") ?? "") : undefined,
           mine: m.sender_id === userId,
           recalled: Boolean(m.recalled_at),
@@ -1046,13 +1048,16 @@ function ChatApp({ session }: { session: any }) {
   async function sendMessage() {
     const value = draft.trim();
     if (!value || !active) return;
+    const quotedMessageId = replyToId;
     setDraft("");
+    setReplyToId(null);
     try { window.localStorage.removeItem("jianliao-draft-" + userId + "-" + active.id); } catch {}
     const { error } = await supabase.from("messages").insert({
-      conversation_id: active.id, sender_id: userId, message_type: "text", content: value
+      conversation_id: active.id, sender_id: userId, message_type: "text", content: value, reply_to: quotedMessageId
     });
     if (error) {
       setDraft(value);
+      setReplyToId(quotedMessageId);
       try { window.localStorage.setItem("jianliao-draft-" + userId + "-" + active.id, value); } catch {}
       setChatError(error.message);
       return;
@@ -1467,7 +1472,7 @@ function ChatApp({ session }: { session: any }) {
               return <div key={msg.id} data-message-id={msg.id} className={`message-line ${msg.mine?"mine":""}`} onClick={selectionMode ? () => toggleMessageSelection(msg.id) : undefined} style={{...(selectionMode ? {cursor:"pointer",outline:selected?"2px solid #07c160":"none",borderRadius:10,padding:3} : {}),...(searchJumpId === msg.id ? {outline:"2px solid #07c160",background:"#07c16018",borderRadius:12,transition:"background 0.3s"} : {})}}>
                 {!msg.mine && <div className="avatar small" style={{background:active.color}}>{active.avatar_url ? <img src={active.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : active.avatar}</div>}
                 <div className="message-content"><div className="bubble">
-                  {msg.deleted ? "这条消息已删除" : forward ? <div role="button" tabIndex={0} onClick={event => { event.stopPropagation(); setForwardViewer(forward); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.stopPropagation(); setForwardViewer(forward); } }} style={{minWidth:190,maxWidth:"min(260px,65vw)",cursor:"pointer"}}><strong style={{fontSize:14}}>聊天记录</strong><div style={{fontSize:12,color:"#65716a",marginTop:7,lineHeight:1.6}}>{forward.items.slice(0,4).map((item:any,index:number)=><div key={index} style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{item.sender}：{item.text}</div>)}</div><div style={{borderTop:"1px solid #00000012",marginTop:8,paddingTop:7,fontSize:11,color:"#7b8580"}}>共 {forward.items.length} 条聊天记录</div><div style={{fontSize:11,color:"#07a45b",marginTop:5}}>点击查看完整记录</div></div>
+                  {msg.replyTo && (() => { const quoted = active.messages.find(item => item.id === msg.replyTo); return quoted ? <div onClick={event => { event.stopPropagation(); setSearchJumpId(quoted.id); }} style={{borderLeft:"3px solid #16a36a",background:"#00000008",borderRadius:6,padding:"5px 8px",marginBottom:6,fontSize:12,color:"#758078",cursor:"pointer",maxWidth:"min(260px,65vw)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>引用 {quoted.mine ? "我" : active.name}：{quoted.deleted ? "消息已删除" : quoted.recalled ? "消息已撤回" : quoted.type === "image" ? "[图片]" : quoted.type === "voice" ? "[语音]" : quoted.type === "file" ? "[文件]" : quoted.text}</div> : null; })()}{msg.deleted ? "这条消息已删除" : forward ? <div role="button" tabIndex={0} onClick={event => { event.stopPropagation(); setForwardViewer(forward); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.stopPropagation(); setForwardViewer(forward); } }} style={{minWidth:190,maxWidth:"min(260px,65vw)",cursor:"pointer"}}><strong style={{fontSize:14}}>聊天记录</strong><div style={{fontSize:12,color:"#65716a",marginTop:7,lineHeight:1.6}}>{forward.items.slice(0,4).map((item:any,index:number)=><div key={index} style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{item.sender}：{item.text}</div>)}</div><div style={{borderTop:"1px solid #00000012",marginTop:8,paddingTop:7,fontSize:11,color:"#7b8580"}}>共 {forward.items.length} 条聊天记录</div><div style={{fontSize:11,color:"#07a45b",marginTop:5}}>点击查看完整记录</div></div>
                   : msg.type === "image" && !msg.recalled ? <img src={msg.text} alt="聊天图片" style={{display:"block",maxWidth:"min(220px,60vw)",maxHeight:260,objectFit:"contain",borderRadius:8}}/>
                   : msg.type === "voice" && !msg.recalled ? <audio controls preload="none" src={msg.text} style={{maxWidth:"min(240px,65vw)"}}/>
                   : msg.type === "file" && !msg.recalled ? <a href={msg.text} download style={{color:"inherit",textDecoration:"underline",display:"block",maxWidth:"min(240px,65vw)",overflowWrap:"anywhere"}}>📎 {msg.fileName || "下载文件"}</a>
@@ -1488,7 +1493,7 @@ function ChatApp({ session }: { session: any }) {
             </div>
           </div>}
           {typingText && <div style={{padding:"3px 16px 8px",fontSize:12,color:"#8b929b",background:"#fff"}}>{typingText}</div>}
-          {selectionMode && <div style={{background:"#fff",borderTop:"1px solid #eceef0",padding:"9px 16px",display:"flex",alignItems:"center",justifyContent:"space-between"}}><span style={{fontSize:13,color:"#667085"}}>已选择 {selectedMessageIds.length} 条</span><button onClick={forwardSelectedMessages} disabled={!selectedMessageIds.length} style={{border:0,borderRadius:8,background:selectedMessageIds.length?"#07c160":"#d9e6de",color:"#fff",padding:"9px 15px"}}>合并转发</button></div>}<footer className="composer" style={{position:"relative"}}>
+          {selectionMode && <div style={{background:"#fff",borderTop:"1px solid #eceef0",padding:"9px 16px",display:"flex",alignItems:"center",justifyContent:"space-between"}}><span style={{fontSize:13,color:"#667085"}}>已选择 {selectedMessageIds.length} 条</span><button onClick={forwardSelectedMessages} disabled={!selectedMessageIds.length} style={{border:0,borderRadius:8,background:selectedMessageIds.length?"#07c160":"#d9e6de",color:"#fff",padding:"9px 15px"}}>合并转发</button></div>}<>{replyToId && active.messages.find(item => item.id === replyToId) && <div style={{background:"#f4f8f5",borderTop:"1px solid #e5eee8",padding:"8px 14px",display:"flex",alignItems:"center",gap:8}}><div style={{flex:1,minWidth:0,fontSize:12,color:"#68756d",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>回复 {active.messages.find(item => item.id === replyToId)?.mine ? "我" : active.name}：{active.messages.find(item => item.id === replyToId)?.text}</div><button type="button" onClick={()=>setReplyToId(null)} style={{border:0,background:"transparent",fontSize:18,color:"#87918b"}}>×</button></div>}<footer className="composer" style={{position:"relative"}}>
             {emojiOpen && <div style={{position:"absolute",right:58,bottom:"calc(100% + 8px)",zIndex:20,width:"min(300px,82vw)",background:"#fff",border:"1px solid #e8eaec",borderRadius:14,boxShadow:"0 8px 28px #00000018",padding:10,display:"grid",gridTemplateColumns:"repeat(8,1fr)",gap:4}}>{["😀","😃","😄","😁","😆","😅","😂","🤣","🥹","😊","😍","🥰","😘","😗","😚","😋","😛","😜","🤪","🤔","🤗","🤭","😎","🥳","😭","😢","😤","😡","👍","👎","👏","🙏","❤️","💕","💔","💯","🎉","🔥","🌹","☀️","🌙","🍀","🐱","🐶","🌈","✨","💐","🤝"].map((emoji,index)=><button key={index} type="button" onClick={()=>{setDraft(value=>value+emoji);setEmojiOpen(false);}} style={{border:0,background:"transparent",fontSize:23,padding:"5px 0",borderRadius:7}}>{emoji}</button>)}</div>}
             <button title={recording ? "结束录音并发送" : "录制语音消息"} onClick={recording ? stopVoiceRecording : startVoiceRecording} disabled={voiceBusy || imageBusy || fileBusy} style={recording ? {color:"#e5484d"} : undefined}><Mic/></button>
             <input value={draft} onChange={e=>handleDraftChange(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")sendMessage();}} placeholder="发送消息…"/>
