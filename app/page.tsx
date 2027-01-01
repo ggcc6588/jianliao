@@ -222,9 +222,16 @@ function ChatApp({ session }: { session: any }) {
     const body = window.prompt("写下你想分享的内容（纯图片动态可留空）", "");
     if (body === null) return;
     if (!body.trim() && postFiles.length === 0) { setChatError("请写点内容或至少选择一张图片。"); return; }
+    const privacyChoice = window.prompt("选择动态可见范围：\n1 = 公开\n2 = 仅关注我的人可见\n3 = 仅好友可见\n4 = 仅自己可见", "1");
+    if (privacyChoice === null) return;
+    const visibilityMap: Record<string, string> = {
+      "1": "public", "2": "followers", "3": "friends", "4": "private"
+    };
+    const visibility = visibilityMap[privacyChoice.trim()];
+    if (!visibility) { setChatError("请输入 1、2、3 或 4。"); return; }
     setPostBusy(true);
     const { data: post, error } = await supabase.from("posts").insert({
-      user_id: userId, content: body.trim(), visibility: "public"
+      user_id: userId, content: body.trim(), visibility
     }).select("id").single();
     if (error || !post) { setChatError(error?.message ?? "发布动态失败。"); setPostBusy(false); return; }
     const imageRecords: any[] = [];
