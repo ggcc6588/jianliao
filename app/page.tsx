@@ -116,12 +116,16 @@ function ChatApp({ session }: { session: any }) {
   const [myProfile, setMyProfile] = useState<any>(null);
   const [posts, setPosts] = useState<any[]>([]);
   const [postsLoading, setPostsLoading] = useState(false);
+  const [selectedTopic, setSelectedTopic] = useState("");
   const [postFiles, setPostFiles] = useState<File[]>([]);
   const [postBusy, setPostBusy] = useState(false);
   const postFileInput = useRef<HTMLInputElement>(null);
   const userId = session.user.id;
   const active = chats.find(c => c.id === activeId) ?? chats[0];
   const visibleChats = useMemo(() => chats.filter(c => c.name.toLowerCase().includes(query.toLowerCase())), [chats, query]);
+  const postTopics = (content: string) => Array.from(new Set(Array.from(content.matchAll(/#([\\p{L}\\p{N}_-]{1,30})/gu), match => match[1])));
+  const topicList = useMemo(() => Array.from(new Set(posts.flatMap(post => postTopics(post.content || "")))), [posts]);
+  const visiblePosts = useMemo(() => selectedTopic ? posts.filter(post => postTopics(post.content || "").includes(selectedTopic)) : posts, [posts, selectedTopic]);
 
   useEffect(() => {
     supabase.from("profiles").select("id,display_name,bio,avatar_url").eq("id", userId).maybeSingle()
@@ -684,12 +688,15 @@ function ChatApp({ session }: { session: any }) {
           </div>}
           {postsLoading && <div className="empty">正在加载动态…</div>}
           {!postsLoading && posts.length===0 && <div className="empty">还没有动态，来发布第一条吧。</div>}
-          {posts.map(post=><article key={post.id} style={{padding:"16px",borderBottom:"1px solid #eef0f2"}}>
+          {topicList.length > 0 && <div style={{display:"flex",gap:8,flexWrap:"wrap",padding:"10px 16px",borderBottom:"1px solid #eef0f2"}}><button onClick={()=>setSelectedTopic("")} style={{border:0,borderRadius:16,padding:"6px 11px",background:selectedTopic===""?"#16a36a":"#f1f3f4",color:selectedTopic===""?"#fff":"#667085"}}>全部话题</button>{topicList.map(topic=><button key={topic} onClick={()=>setSelectedTopic(topic)} style={{border:0,borderRadius:16,padding:"6px 11px",background:selectedTopic===topic?"#16a36a":"#f1f3f4",color:selectedTopic===topic?"#fff":"#667085"}}>#{topic}</button>)}</div>}
+          {!postsLoading && visiblePosts.length===0 && posts.length>0 && <div className="empty">没有找到这个话题的动态。</div>}
+          {visiblePosts.map(post=><article key={post.id} style={{padding:"16px",borderBottom:"1px solid #eef0f2"}}>
             <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
               <div className="mini-avatar">{(post.author?.display_name || "简").slice(0,1)}</div>
               <div><strong>{post.author?.display_name || "简聊用户"}</strong><div style={{fontSize:12,color:"#999"}}>{post.visibility === "public" ? "公开动态" : post.visibility === "followers" ? "仅关注者可见" : post.visibility === "friends" ? "仅好友可见" : post.visibility === "private" ? "仅自己可见" : "简聊动态"}</div></div>
             </div>
-            {post.content && <p style={{margin:"0 0 12px",lineHeight:1.7,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{post.content}</p>}
+            {post.content && <p style={{margin:"0 0 8px",lineHeight:1.7,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{post.content}</p>}
+            {postTopics(post.content || "").length > 0 && <div style={{display:"flex",gap:7,flexWrap:"wrap",marginBottom:10}}>{postTopics(post.content || "").map(topic=><button key={topic} onClick={()=>setSelectedTopic(topic)} style={{border:0,background:"transparent",color:"#168b59",padding:"2px 0",fontSize:13}}>#{topic}</button>)}</div>}
             {post.images?.length > 0 && <div style={{display:"grid",gridTemplateColumns:post.images.length===1?"minmax(0,1fr)":"repeat(3,minmax(0,1fr))",gap:5,marginBottom:12,maxWidth:post.images.length===1?360:420}}>
               {post.images.map((image: any)=><img key={image.id} src={image.image_url} alt="动态图片" loading="lazy" style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:8}} />)}
             </div>}
