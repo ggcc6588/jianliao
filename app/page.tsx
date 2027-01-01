@@ -133,7 +133,11 @@ function ChatApp({ session }: { session: any }) {
   const postFileInput = useRef<HTMLInputElement>(null);
   const userId = session.user.id;
   const active = chats.find(c => c.id === activeId) ?? chats[0];
-  const visibleChats = useMemo(() => chats.filter(c => c.name.toLowerCase().includes(query.toLowerCase())), [chats, query]);
+  const visibleChats = useMemo(() => {
+    const keyword = query.trim().toLowerCase();
+    if (!keyword) return chats;
+    return chats.filter(chat => chat.name.toLowerCase().includes(keyword) || chat.messages.some(message => !message.recalled && message.text.toLowerCase().includes(keyword)));
+  }, [chats, query]);
 
   useEffect(() => {
     supabase.from("profiles").select("id,display_name,bio,avatar_url").eq("id", userId).maybeSingle()
@@ -819,12 +823,12 @@ function ChatApp({ session }: { session: any }) {
           <div className="header-actions"><button className="icon-button" aria-label="创建群聊" title="创建群聊" onClick={createGroup}><Users size={19}/></button><button className="icon-button" aria-label="发起聊天" title="发起聊天" onClick={createChat}><Plus size={21}/></button></div>
         </header>
         {tab === "chat" && <>
-          <label className="search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索好友、聊天记录"/></label>
+          <label className="search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索好友或聊天内容"/></label>
           <div className="chat-list">
             {loadingChats && <div className="empty">正在加载真实聊天…</div>}
             {!loadingChats && visibleChats.map(chat => <button key={chat.id} className={`chat-row ${activeId === chat.id ? "selected" : ""}`} onClick={() => { setActiveId(chat.id); setMobileConversation(true); }}>
               <div className="avatar" style={{ background: chat.color }}>{chat.avatar_url ? <img src={chat.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : chat.avatar}</div>
-              <div className="chat-meta"><div className="chat-top"><strong>{chat.name}</strong><time>{chat.time}</time></div><div className="chat-bottom"><span>{chat.preview}</span></div></div>
+              <div className="chat-meta"><div className="chat-top"><strong>{chat.name}</strong><time>{chat.time}</time></div><div className="chat-bottom"><span>{query.trim() && !chat.name.toLowerCase().includes(query.trim().toLowerCase()) ? `匹配到 ${chat.messages.filter(message => !message.recalled && message.text.toLowerCase().includes(query.trim().toLowerCase())).length} 条聊天记录` : chat.preview}</span></div></div>
             </button>)}
             {!loadingChats && visibleChats.length === 0 && <div className="empty">还没有聊天，点右上角 + 输入好友昵称开始聊天</div>}
           </div>
