@@ -157,7 +157,29 @@ function ChatApp({ session }: { session: any }) {
       ? await supabase.from("profiles").select("id,display_name,avatar_url").in("id", ids)
       : { data: [] as any[] };
     const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
-    setPosts((data ?? []).map((p: any) => ({ ...p, author: profileMap.get(p.user_id), images: imageMap.get(p.id) ?? [] })));
+    const { data: likeRows, error: likesError } = postIds.length
+      ? await supabase.from("post_likes").select("post_id,user_id").in("post_id", postIds)
+      : { data: [] as any[], error: null as any };
+    const { data: commentRows, error: commentsError } = postIds.length
+      ? await supabase.from("post_comments").select("id,post_id,user_id,content,created_at").in("post_id", postIds).order("created_at", { ascending: true })
+      : { data: [] as any[], error: null as any };
+    if (likesError || commentsError) {
+      setChatError(likesError?.message ?? commentsError?.message ?? "加载互动失败。");
+    }
+    const commenterIds = [...new Set((commentRows ?? []).map((c: any) => c.user_id))];
+    const missingProfileIds = commenterIds.filter(id => !profileMap.has(id));
+    const { data: commenterProfiles } = missingProfileIds.length
+      ? await supabase.from("profiles").select("id,display_name,avatar_url").in("id", missingProfileIds)
+      : { data: [] as any[] };
+    (commenterProfiles ?? []).forEach((p: any) => profileMap.set(p.id, p));
+    setPosts((data ?? []).map((p: any) => ({
+      ...p,
+      author: profileMap.get(p.user_id),
+      images: imageMap.get(p.id) ?? [],
+      likes: (likeRows ?? []).filter((like: any) => like.post_id === p.id),
+      comments: (commentRows ?? []).filter((comment: any) => comment.post_id === p.id)
+        .map((comment: any) => ({ ...comment, author: profileMap.get(comment.user_id) }))
+    })));
     setPostsLoading(false);
   }
 
@@ -201,6 +223,27 @@ function ChatApp({ session }: { session: any }) {
     setPostBusy(false);
     await loadPosts();
     setChatError("动态发布成功。");
+  }
+
+  async function togglePostLike(post: any) {
+    const mine = (post.likes ?? []).some((like: any) => like.user_id === userId);
+    const result = mine
+      ? await supabase.from("post_likes").delete().eq("post_id", post.id).eq("user_id", userId)
+      : await supabase.from("post_likes").insert({ post_id: post.id, user_id: userId });
+    if (result.error) { setChatError(result.error.message); return; }
+    await loadPosts();
+  }
+
+  async function addPostComment(post: any) {
+    const content = window.prompt("写下评论");
+    if (content === null) return;
+    if (!content.trim()) { setChatError("评论内容不能为空。"); return; }
+    const { error } = await supabase.from("post_comments").insert({
+      post_id: post.id, user_id: userId, content: content.trim()
+    });
+    if (error) { setChatError(error.message); return; }
+    await loadPosts();
+    setChatError("评论已发表。");
   }
 
   function choosePostFiles(files: FileList | null) {
@@ -553,7 +596,14 @@ function ChatApp({ session }: { session: any }) {
             {post.images?.length > 0 && <div style={{display:"grid",gridTemplateColumns:post.images.length===1?"minmax(0,1fr)":"repeat(3,minmax(0,1fr))",gap:5,marginBottom:12,maxWidth:post.images.length===1?360:420}}>
               {post.images.map((image: any)=><img key={image.id} src={image.image_url} alt="动态图片" loading="lazy" style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:8}} />)}
             </div>}
-            <div style={{fontSize:12,color:"#9aa0a6"}}>动态 · {new Date(post.created_at).toLocaleString()}</div>
+            <div style={{display:"flex",alignItems:"center",gap:18,padding:"10px 0",borderTop:"1px solid #f0f1f2"}}>
+              <button onClick={()=>togglePostLike(post)} style={{border:0,background:"transparent",color:post.likes?.some((like: any)=>like.user_id===userId)?"#e05b70":"#667085",padding:"5px 0"}}>{post.likes?.some((like: any)=>like.user_id===userId)?"♥ 已赞":"♡ 点赞"} · {post.likes?.length ?? 0}</button>
+              <button onClick={()=>addPostComment(post)} style={{border:0,background:"transparent",color:"#667085",padding:"5px 0"}}>评论 · {post.comments?.length ?? 0}</button>
+              <span style={{marginLeft:"auto",fontSize:12,color:"#9aa0a6"}}>{new Date(post.created_at).toLocaleString()}</span>
+            </div>
+            {post.comments?.length > 0 && <div style={{background:"#f7f8f9",borderRadius:9,padding:"9px 11px",fontSize:13,lineHeight:1.7}}>
+              {post.comments.map((comment: any)=><div key={comment.id}><strong style={{color:"#4b78a8"}}>{comment.author?.display_name || "简聊用户"}：</strong>{comment.content}</div>)}
+            </div>}
           </article>)}
         </section>}
         {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p>{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
