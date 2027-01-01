@@ -117,6 +117,7 @@ function ChatApp({ session }: { session: any }) {
   const [fileBusy, setFileBusy] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
+  const [searchJumpId, setSearchJumpId] = useState<string | null>(null);
   const [forwardViewer, setForwardViewer] = useState<any | null>(null);
 
   const [recording, setRecording] = useState(false);
@@ -156,6 +157,17 @@ function ChatApp({ session }: { session: any }) {
   const postFileInput = useRef<HTMLInputElement>(null);
   const userId = session.user.id;
   const active = chats.find(c => c.id === activeId) ?? chats[0];
+  useEffect(() => {
+    if (!searchJumpId || !active || active.id !== activeId) return;
+    const timer = window.setTimeout(() => {
+      const element = document.querySelector(`[data-message-id="${searchJumpId}"]`);
+      if (element) element.scrollIntoView({ behavior: "smooth", block: "center" });
+      const clearTimer = window.setTimeout(() => setSearchJumpId(null), 2200);
+      return () => window.clearTimeout(clearTimer);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [searchJumpId, activeId, active?.messages.length]);
+
   const visibleChats = useMemo(() => {
     const keyword = query.trim().toLowerCase();
     if (!keyword) return chats;
@@ -1174,7 +1186,7 @@ function ChatApp({ session }: { session: any }) {
           <label className="search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索好友或聊天内容"/></label>
           <div className="chat-list">
             {loadingChats && <div className="empty">正在加载真实聊天…</div>}
-            {!loadingChats && visibleChats.map(chat => <button key={chat.id} className={`chat-row ${activeId === chat.id ? "selected" : ""}`} onClick={() => { setActiveId(chat.id); setMobileConversation(true); }}>
+            {!loadingChats && visibleChats.map(chat => <button key={chat.id} className={`chat-row ${activeId === chat.id ? "selected" : ""}`} onClick={() => { const keyword = query.trim().toLowerCase(); const match = keyword ? chat.messages.find(message => !message.recalled && message.text.toLowerCase().includes(keyword)) : null; setSearchJumpId(match?.id ?? null); setActiveId(chat.id); setMobileConversation(true); }}>
               <div className="avatar" style={{ background: chat.color }}>{chat.avatar_url ? <img src={chat.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : chat.avatar}</div>
               <div className="chat-meta"><div className="chat-top"><strong>{chat.name}</strong><time>{chat.time}</time></div><div className="chat-bottom"><span>{query.trim() && !chat.name.toLowerCase().includes(query.trim().toLowerCase()) ? `匹配到 ${chat.messages.filter(message => !message.recalled && message.text.toLowerCase().includes(query.trim().toLowerCase())).length} 条聊天记录` : chat.preview}</span></div></div>
             </button>)}
@@ -1236,7 +1248,7 @@ function ChatApp({ session }: { session: any }) {
             {active.messages.map(msg=>{
               const forward = msg.type === "forward" && !msg.recalled ? readForwardPayload(msg.text) : null;
               const selected = selectedMessageIds.includes(msg.id);
-              return <div key={msg.id} className={`message-line ${msg.mine?"mine":""}`} onClick={selectionMode ? () => toggleMessageSelection(msg.id) : undefined} style={selectionMode ? {cursor:"pointer",outline:selected?"2px solid #07c160":"none",borderRadius:10,padding:3} : undefined}>
+              return <div key={msg.id} data-message-id={msg.id} className={`message-line ${msg.mine?"mine":""}`} style={searchJumpId === msg.id ? {outline:"2px solid #07c160",background:"#07c16018",borderRadius:12,transition:"background 0.3s"} : undefined} onClick={selectionMode ? () => toggleMessageSelection(msg.id) : undefined} style={selectionMode ? {cursor:"pointer",outline:selected?"2px solid #07c160":"none",borderRadius:10,padding:3} : undefined}>
                 {!msg.mine && <div className="avatar small" style={{background:active.color}}>{active.avatar_url ? <img src={active.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : active.avatar}</div>}
                 <div className="message-content"><div className="bubble" onClick={!selectionMode && msg.mine && !msg.recalled ? () => recallMessage(msg.id) : undefined} title={!selectionMode && msg.mine && !msg.recalled ? "点击撤回这条消息" : undefined} style={!selectionMode && msg.mine && !msg.recalled ? {cursor:"pointer"} : undefined}>
                   {forward ? <div role="button" tabIndex={0} onClick={event => { event.stopPropagation(); setForwardViewer(forward); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.stopPropagation(); setForwardViewer(forward); } }} style={{minWidth:190,maxWidth:"min(260px,65vw)",cursor:"pointer"}}><strong style={{fontSize:14}}>聊天记录</strong><div style={{fontSize:12,color:"#65716a",marginTop:7,lineHeight:1.6}}>{forward.items.slice(0,4).map((item:any,index:number)=><div key={index} style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{item.sender}：{item.text}</div>)}</div><div style={{borderTop:"1px solid #00000012",marginTop:8,paddingTop:7,fontSize:11,color:"#7b8580"}}>共 {forward.items.length} 条聊天记录</div><div style={{fontSize:11,color:"#07a45b",marginTop:5}}>点击查看完整记录</div></div>
