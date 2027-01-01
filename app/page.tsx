@@ -4,28 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { MessageCircle, Users, Compass, UserRound, Plus, Search, Phone, Video, Paperclip, Smile, Mic, ArrowLeft, MoreHorizontal, Send, Image as ImageIcon, Bell, Shield, ChevronRight, LogOut } from "lucide-react";
 import { supabase } from "../lib/supabase";
 
-type Message = { id: number; text: string; mine: boolean; time: string };
-type Chat = { id: number; name: string; avatar: string; color: string; preview: string; time: string; unread?: number; messages: Message[] };
-
-const initialChats: Chat[] = [
-  { id: 1, name: "小林", avatar: "林", color: "#d9eadf", preview: "晚上一起聊天吗？", time: "14:32", unread: 2, messages: [
-    { id: 1, text: "嗨，在吗？", mine: false, time: "14:28" },
-    { id: 2, text: "在呀，怎么啦？", mine: true, time: "14:29" },
-    { id: 3, text: "晚上一起聊天吗？", mine: false, time: "14:32" }
-  ]},
-  { id: 2, name: "动漫交流群", avatar: "漫", color: "#f0e3c9", preview: "阿宁：发了一张图片", time: "13:45", messages: [
-    { id: 1, text: "欢迎大家加入群聊！", mine: false, time: "13:40" },
-    { id: 2, text: "阿宁：发了一张图片", mine: false, time: "13:45" }
-  ]},
-  { id: 3, name: "阿宁", avatar: "宁", color: "#e5dff2", preview: "收到啦！", time: "昨天", messages: [
-    { id: 1, text: "文件我发给你了。", mine: true, time: "昨天" },
-    { id: 2, text: "收到啦！", mine: false, time: "昨天" }
-  ]},
-  { id: 4, name: "周周", avatar: "周", color: "#dce8f5", preview: "好哒，回头见", time: "周一", messages: [
-    { id: 1, text: "周末有空吗？", mine: false, time: "周一" },
-    { id: 2, text: "好哒，回头见", mine: true, time: "周一" }
-  ]}
-];
+type Message = { id: string; text: string; mine: boolean; time: string };
+type Chat = { id: string; name: string; avatar: string; color: string; preview: string; time: string; messages: Message[] };
 
 const tabs = [
   { key: "chat", label: "微信", Icon: MessageCircle },
@@ -116,62 +96,142 @@ export default function Home() {
 
 function ChatApp({ session }: { session: any }) {
   const [tab, setTab] = useState("chat");
-  const [chats, setChats] = useState(initialChats);
-  const [activeId, setActiveId] = useState(1);
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [activeId, setActiveId] = useState("");
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [mobileConversation, setMobileConversation] = useState(false);
+  const [loadingChats, setLoadingChats] = useState(true);
+  const [chatError, setChatError] = useState("");
+  const userId = session.user.id;
   const active = chats.find(c => c.id === activeId) ?? chats[0];
   const visibleChats = useMemo(() => chats.filter(c => c.name.toLowerCase().includes(query.toLowerCase())), [chats, query]);
 
-  function sendMessage() {
-    const value = draft.trim();
-    if (!value || !active) return;
-    const now = new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
-    setChats(old => old.map(c => c.id === activeId ? {
-      ...c, preview: value, time: now,
-      messages: [...c.messages, { id: Date.now(), text: value, mine: true, time: now }]
-    } : c));
-    setDraft("");
+  async function loadChats() {
+    setChatError("");
+    const { data: memberships, error: memberError } = await supabase
+      .from("conversation_members").select("conversation_id").eq("user_id", userId);
+    if (memberError) { setChatError(memberError.message); setLoadingChats(false); return; }
+    const ids = (memberships ?? []).map((m: any) => m.conversation_id);
+    if (!ids.length) { setChats([]); setActiveId(""); setLoadingChats(false); return; }
+    const { data: conversations, error: convError } = await supabase
+      .from("conversations").select("id,type,name,avatar_url,created_at").in("id", ids).order("created_at", { ascending: false });
+    if (convError) { setChatError(convError.message); setLoadingChats(false); return; }
+    const { data: memberRows } = await supabase.from("conversation_members")
+      .select("conversation_id,user_id").in("conversation_id", ids);
+    const otherIds = [...new Set((memberRows ?? []).map((m: any) => m.user_id).filter((id: string) => id !== userId))];
+    const { data: profiles } = otherIds.length
+      ? await supabase.from("profiles").select("id,display_name,avatar_url").in("id", otherIds)
+      : { data: [] as any[] };
+    const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
+    const { data: rows, error: messageError } = await supabase.from("messages")
+      .select("id,conversation_id,sender_id,content,created_at,recalled_at")
+      .in("conversation_id", ids).order("created_at", { ascending: true });
+    if (messageError) { setChatError(messageError.message); setLoadingChats(false); return; }
+    const nextChats: Chat[] = (conversations ?? []).map((conv: any) => {
+      const members = (memberRows ?? []).filter((m: any) => m.conversation_id === conv.id && m.user_id !== userId);
+      const peer = profileMap.get(members[0]?.user_id) as any;
+      const name = conv.name || peer?.display_name || "新聊天";
+      const msgs = (rows ?? []).filter((m: any) => m.conversation_id === conv.id);
+      const last = msgs[msgs.length - 1];
+      const color = "#dce8f5";
+      return {
+        id: conv.id, name, avatar: (name || "简").slice(0, 1), color,
+        preview: last ? (last.recalled_at ? "消息已撤回" : last.content || "新消息") : "开始聊天吧",
+        time: last ? new Date(last.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : "",
+        messages: msgs.map((m: any) => ({
+          id: m.id, text: m.recalled_at ? "消息已撤回" : (m.content ?? ""),
+          mine: m.sender_id === userId,
+          time: new Date(m.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
+        }))
+      };
+    });
+    setChats(nextChats);
+    setActiveId(current => nextChats.some(c => c.id === current) ? current : (nextChats[0]?.id ?? ""));
+    setLoadingChats(false);
   }
 
-  async function signOut() {
-    await supabase.auth.signOut();
+  useEffect(() => {
+    loadChats();
+    const channel = supabase.channel("jianliao-messages-" + userId)
+      .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, () => { loadChats(); })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [userId]);
+
+  async function sendMessage() {
+    const value = draft.trim();
+    if (!value || !active) return;
+    setDraft("");
+    const { error } = await supabase.from("messages").insert({
+      conversation_id: active.id, sender_id: userId, message_type: "text", content: value
+    });
+    if (error) { setDraft(value); setChatError(error.message); return; }
+    await loadChats();
   }
+
+  async function createChat() {
+    const name = window.prompt("请输入对方的昵称");
+    if (!name?.trim()) return;
+    const { data: matches, error: profileError } = await supabase.from("profiles")
+      .select("id,display_name").eq("display_name", name.trim()).limit(2);
+    if (profileError) { setChatError(profileError.message); return; }
+    const target = (matches ?? []).find((p: any) => p.id !== userId);
+    if (!target) { setChatError("没有找到这个昵称对应的用户，请确认对方已注册并填写了昵称。"); return; }
+    const { data: myRows } = await supabase.from("conversation_members").select("conversation_id").eq("user_id", userId);
+    const myIds = (myRows ?? []).map((r: any) => r.conversation_id);
+    if (myIds.length) {
+      const { data: shared } = await supabase.from("conversation_members")
+        .select("conversation_id").eq("user_id", target.id).in("conversation_id", myIds).limit(1);
+      if (shared?.length) { await loadChats(); setActiveId(shared[0].conversation_id); setMobileConversation(true); return; }
+    }
+    const { data: conv, error: createError } = await supabase.from("conversations")
+      .insert({ type: "direct", created_by: userId }).select("id").single();
+    if (createError || !conv) { setChatError(createError?.message ?? "创建聊天失败"); return; }
+    const { error: addError } = await supabase.from("conversation_members")
+      .insert([{ conversation_id: conv.id, user_id: userId }, { conversation_id: conv.id, user_id: target.id }]);
+    if (addError) { setChatError(addError.message); return; }
+    await loadChats();
+    setActiveId(conv.id);
+    setMobileConversation(true);
+  }
+
+  async function signOut() { await supabase.auth.signOut(); }
 
   return (
     <main className="app-shell">
       <aside className={`sidebar ${mobileConversation ? "mobile-hidden" : ""}`}>
         <header className="list-header">
           <div><div className="eyebrow">JIANLIAO</div><h1>{tabs.find(t => t.key === tab)?.label}</h1></div>
-          <button className="icon-button" aria-label="更多"><Plus size={21}/></button>
+          <button className="icon-button" aria-label="发起聊天" onClick={createChat}><Plus size={21}/></button>
         </header>
         {tab === "chat" && <>
           <label className="search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索好友、聊天记录"/></label>
           <div className="chat-list">
-            {visibleChats.map(chat => <button key={chat.id} className={`chat-row ${activeId === chat.id ? "selected" : ""}`} onClick={() => { setActiveId(chat.id); setMobileConversation(true); }}>
+            {loadingChats && <div className="empty">正在加载真实聊天…</div>}
+            {!loadingChats && visibleChats.map(chat => <button key={chat.id} className={`chat-row ${activeId === chat.id ? "selected" : ""}`} onClick={() => { setActiveId(chat.id); setMobileConversation(true); }}>
               <div className="avatar" style={{ background: chat.color }}>{chat.avatar}</div>
-              <div className="chat-meta"><div className="chat-top"><strong>{chat.name}</strong><time>{chat.time}</time></div><div className="chat-bottom"><span>{chat.preview}</span>{chat.unread ? <i>{chat.unread}</i> : null}</div></div>
+              <div className="chat-meta"><div className="chat-top"><strong>{chat.name}</strong><time>{chat.time}</time></div><div className="chat-bottom"><span>{chat.preview}</span></div></div>
             </button>)}
-            {visibleChats.length === 0 && <div className="empty">没有找到相关聊天</div>}
+            {!loadingChats && visibleChats.length === 0 && <div className="empty">还没有聊天，点右上角 + 输入好友昵称开始聊天</div>}
           </div>
         </>}
-        {tab === "contacts" && <section className="simple-list"><button>＋　新的朋友 <ChevronRight/></button><button>▦　群聊 <ChevronRight/></button><div className="section-caption">我的好友</div>{["小林","阿宁","周周"].map(n=><button key={n}><span className="mini-avatar">{n[0]}</span>{n}<ChevronRight/></button>)}</section>}
+        {tab === "contacts" && <section className="simple-list"><button onClick={createChat}>＋　通过昵称添加聊天 <ChevronRight/></button><div className="section-caption">最近聊天</div>{chats.map(c=><button key={c.id} onClick={()=>{setTab("chat");setActiveId(c.id);setMobileConversation(true);}}><span className="mini-avatar">{c.avatar}</span>{c.name}<ChevronRight/></button>)}</section>}
         {tab === "discover" && <section className="simple-list"><button><Compass/>　扫一扫 <ChevronRight/></button><button><Users/>　群聊广场 <ChevronRight/></button></section>}
-        {tab === "me" && <section className="profile-card"><div className="avatar big">简</div><h2>简聊用户</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div className="simple-list"><button><UserRound/>　个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
+        {tab === "me" && <section className="profile-card"><div className="avatar big">简</div><h2>{session.user.user_metadata?.nickname ?? "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div className="simple-list"><button><UserRound/>　个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
         <nav className="bottom-nav">{tabs.map(({key,label,Icon})=><button key={key} className={tab===key?"active":""} onClick={()=>{setTab(key);setMobileConversation(false);}}><Icon size={21}/><span>{label}</span></button>)}</nav>
       </aside>
 
       <section className={`conversation ${mobileConversation ? "mobile-visible" : ""}`}>
-        {tab === "chat" ? <>
+        {tab === "chat" ? active ? <>
           <header className="conversation-header">
             <button className="back-button" onClick={()=>setMobileConversation(false)}><ArrowLeft size={20}/></button>
-            <div><strong>{active?.name ?? "聊天"}</strong><small>{active?.id === 2 ? "群聊 · 3 位成员" : "在线聊天"}</small></div>
+            <div><strong>{active.name}</strong><small>实时消息</small></div>
             <div className="header-actions"><button title="语音通话"><Phone size={19}/></button><button title="视频通话"><Video size={19}/></button><button title="更多"><MoreHorizontal size={21}/></button></div>
           </header>
           <div className="message-area">
-            <div className="date-pill">今天</div>
-            {active?.messages.map(msg=><div key={msg.id} className={`message-line ${msg.mine?"mine":""}`}>
+            <div className="date-pill">聊天记录</div>
+            {active.messages.map(msg=><div key={msg.id} className={`message-line ${msg.mine?"mine":""}`}>
               {!msg.mine && <div className="avatar small" style={{background:active.color}}>{active.avatar}</div>}
               <div className="message-content"><div className="bubble">{msg.text}</div><time>{msg.time}</time></div>
               {msg.mine && <div className="avatar small self">我</div>}
@@ -183,8 +243,8 @@ function ChatApp({ session }: { session: any }) {
             <button title="表情"><Smile/></button><button title="图片"><ImageIcon/></button><button title="文件"><Paperclip/></button>
             <button className="send-button" onClick={sendMessage} disabled={!draft.trim()}><Send size={18}/></button>
           </footer>
-          <div className="prototype-note">聊天界面仍在开发中，当前消息为演示内容</div>
-        </> : <div className="placeholder"><div className="avatar big">简</div><h2>{tabs.find(t=>t.key===tab)?.label}</h2><p>这里将继续完善，接入真实账号和数据后即可使用。</p></div>}
+        </> : <div className="placeholder"><div className="avatar big">简</div><h2>{loadingChats ? "正在加载聊天" : "还没有聊天"}</h2><p>点击左上方的 +，输入好友昵称即可发起聊天。</p><button className="auth-submit" onClick={createChat}>发起新聊天</button></div> : <div className="placeholder"><div className="avatar big">简</div><h2>{tabs.find(t=>t.key===tab)?.label}</h2><p>这里将继续完善。</p></div>}
+        {chatError && <div className="auth-error" role="alert">{chatError}</div>}
       </section>
     </main>
   );
