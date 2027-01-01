@@ -186,7 +186,20 @@ function ChatApp({ session }: { session: any }) {
       ? await supabase.from("post_images").select("id,post_id,image_url").in("post_id", postIds)
       : { data: [] as any[] };
     const imageMap = new Map<string, any[]>();
-    (imageRows ?? []).forEach((row: any) => imageMap.set(row.post_id, [...(imageMap.get(row.post_id) ?? []), row]));
+    for (const row of imageRows ?? []) {
+      const marker = "/storage/v1/object/public/post-images/";
+      const markerIndex = row.image_url.indexOf(marker);
+      const storagePath = markerIndex >= 0
+        ? decodeURIComponent(row.image_url.slice(markerIndex + marker.length))
+        : "";
+      let displayUrl = row.image_url;
+      if (storagePath) {
+        const { data: signed, error: signedError } = await supabase.storage
+          .from("post-images").createSignedUrl(storagePath, 60 * 60);
+        if (!signedError && signed?.signedUrl) displayUrl = signed.signedUrl;
+      }
+      imageMap.set(row.post_id, [...(imageMap.get(row.post_id) ?? []), { ...row, image_url: displayUrl }]);
+    }
     const ids = [...new Set((data ?? []).map((p: any) => p.user_id))];
     const { data: profiles } = ids.length
       ? await supabase.from("profiles").select("id,display_name,avatar_url").in("id", ids)
