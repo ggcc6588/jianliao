@@ -255,10 +255,12 @@ function ChatApp({ session }: { session: any }) {
       setPostBusy(false);
       return;
     }
-    const { data: post, error } = await supabase.from("posts").insert({
-      content: body.trim(), visibility
-    }).select("id").single();
-    if (error || !post) { setChatError(error?.message ?? "发布动态失败。"); setPostBusy(false); return; }
+    const { data: postId, error } = await supabase.rpc("create_post", {
+      post_content: body.trim(),
+      post_visibility: visibility
+    });
+    if (error || !postId) { setChatError(error?.message ?? "发布动态失败。"); setPostBusy(false); return; }
+    const post = { id: postId };
     const imageRecords: any[] = [];
     for (const file of postFiles) {
       const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
