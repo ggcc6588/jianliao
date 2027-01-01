@@ -71,16 +71,20 @@ export default function Home() {
     }
     setAuthBusy(true);
     try {
+      // Supabase password auth uses an internal, non-deliverable email alias.
+      // Users only enter their phone number; no mailbox or SMS is used.
+      const phoneDigits = normalizedPhone.replace(/\\D/g, "");
+      const internalEmail = `p${phoneDigits}@accounts.jianliao.invalid`;
       if (authMode === "signup") {
-        const { data, error } = await supabase.auth.signUp({ phone: normalizedPhone, password });
+        const { data, error } = await supabase.auth.signUp({ email: internalEmail, password });
         if (error) throw error;
         if (data.session) {
           setSession(data.session);
         } else {
-          setAuthNotice("注册申请已提交。如果项目要求手机验证，请先在 Supabase 关闭 Phone confirmations，才能实现免验证码注册。");
+          setAuthNotice("注册申请已提交。请确认 Supabase 已关闭 Email confirmations（邮箱确认），否则后台会等待一个不存在的邮箱完成确认。");
         }
       } else {
-        const { data, error } = await supabase.auth.signInWithPassword({ phone: normalizedPhone, password });
+        const { data, error } = await supabase.auth.signInWithPassword({ email: internalEmail, password });
         if (error) throw error;
         setSession(data.session);
       }
