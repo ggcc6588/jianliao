@@ -205,7 +205,7 @@ function ChatApp({ session }: { session: any }) {
         remoteVideoRef.current.srcObject = stream;
         remoteVideoRef.current.play().catch(() => {});
       }
-      if (remoteAudioRef.current && stream) {
+      if (mode === "audio" && remoteAudioRef.current && stream) {
         remoteAudioRef.current.srcObject = stream;
         remoteAudioRef.current.play().catch(() => {});
       }
