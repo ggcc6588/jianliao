@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Users, Compass, UserRound, Plus, Search, Phone, Video, Paperclip, Smile, Mic, ArrowLeft, MoreHorizontal, Send, Image as ImageIcon, Bell, Shield, ChevronRight, LogOut } from "lucide-react";
 import { supabase } from "../lib/supabase";
 
-type Message = { id: string; text: string; type: string; replyTo?: string | null; fileName?: string; mine: boolean; recalled: boolean; deleted: boolean; time: string; readCount?: number; reactions?: Array<{ reaction: string; count: number; mine: boolean }> };
+type Message = { id: string; text: string; type: string; replyTo?: string | null; fileName?: string; mine: boolean; recalled: boolean; deleted: boolean; time: string; readCount?: number; reactions?: Array<{ reaction: string; count: number; mine: boolean }>; favorite?: boolean };
 type Chat = { id: string; name: string; avatar: string; avatar_url: string | null; color: string; preview: string; time: string; type: string; created_by: string | null; messages: Message[] };
 
 const tabs = [
@@ -131,6 +131,8 @@ function ChatApp({ session }: { session: any }) {
   const [backgroundsReady, setBackgroundsReady] = useState(false);
   const [backgroundPickerOpen, setBackgroundPickerOpen] = useState(false);
   const [forwardViewer, setForwardViewer] = useState<any | null>(null);
+  const [favoriteMessageIds, setFavoriteMessageIds] = useState<string[]>([]);
+  const [showFavorites, setShowFavorites] = useState(false);
 
   const [recording, setRecording] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
@@ -837,6 +839,10 @@ function ChatApp({ session }: { session: any }) {
       ? await supabase.from("message_reads").select("message_id,user_id").in("message_id", ownMessageIds)
       : { data: [] as any[] };
     const messageIds = (rows ?? []).map((row: any) => row.id);
+    const { data: favoriteRows, error: favoriteError } = await supabase.from("message_favorites").select("message_id").eq("user_id", userId);
+    if (favoriteError) setChatError(favoriteError.message);
+    const favoriteSet = new Set((favoriteRows ?? []).map((row: any) => row.message_id));
+    setFavoriteMessageIds([...favoriteSet]);
     const { data: reactionRows } = messageIds.length
       ? await supabase.from("message_reactions").select("message_id,user_id,reaction").in("message_id", messageIds)
       : { data: [] as any[] };
@@ -882,6 +888,7 @@ function ChatApp({ session }: { session: any }) {
           deleted: Boolean(m.deleted_at),
           readCount: readCountMap.get(m.id) ?? 0,
           reactions: reactionMap.get(m.id) ?? [],
+          favorite: favoriteSet.has(m.id),
           time: new Date(m.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
         }))
       };
@@ -1026,6 +1033,21 @@ function ChatApp({ session }: { session: any }) {
     }
     setReactionPickerId(null);
     await loadChats();
+  }
+
+  async function toggleMessageFavorite(messageId: string) {
+    const isFavorite = favoriteMessageIds.includes(messageId);
+    if (isFavorite) {
+      const { error } = await supabase.from("message_favorites").delete().eq("user_id", userId).eq("message_id", messageId);
+      if (error) { setChatError(error.message); return; }
+      setFavoriteMessageIds(current => current.filter(id => id !== messageId));
+      setChats(current => current.map(chat => ({ ...chat, messages: chat.messages.map(message => message.id === messageId ? { ...message, favorite: false } : message) })));
+    } else {
+      const { error } = await supabase.from("message_favorites").insert({ user_id: userId, message_id: messageId });
+      if (error) { setChatError(error.message); return; }
+      setFavoriteMessageIds(current => [...current, messageId]);
+      setChats(current => current.map(chat => ({ ...chat, messages: chat.messages.map(message => message.id === messageId ? { ...message, favorite: true } : message) })));
+    }
   }
 
   function announceTyping() {
@@ -1445,8 +1467,8 @@ function ChatApp({ session }: { session: any }) {
             </div>}
           </article>)}
         </section>}
-        {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div style={{display:"flex",justifyContent:"center",gap:34,margin:"14px 0 18px"}}><button onClick={()=>openFollowList("following")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.following}</strong><div style={{fontSize:12,color:"#8a9299"}}>关注</div></button><button onClick={()=>openFollowList("followers")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.followers}</strong><div style={{fontSize:12,color:"#8a9299"}}>粉丝</div></button></div>{followListType && <div style={{margin:"0 16px 16px",padding:12,borderRadius:12,background:"#f7f8f9"}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}><strong>{followListType==="following"?"我的关注":"我的粉丝"}</strong><button onClick={()=>setFollowListType(null)} style={{border:0,background:"transparent",color:"#667085"}}>关闭</button></div>{followListBusy ? <div className="empty">正在加载…</div> : followList.length===0 ? <div className="empty">暂时没有{followListType==="following"?"关注的人":"粉丝"}</div> : followList.map((person:any)=><div key={person.id} className="friend-row"><span className="mini-avatar">{(person.display_name||"简").slice(0,1)}</span><span>{person.display_name||"简聊用户"}{person.bio ? <small>　{person.bio}</small> : null}</span><button onClick={()=>openPersonChat(person)}>发消息</button></div>)}</div>}{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
-        <nav className="bottom-nav">{tabs.map(({key,label,Icon})=><button key={key} className={tab===key?"active":""} onClick={()=>{setTab(key);setMobileConversation(false);}}><Icon size={21}/><span>{label}</span></button>)}</nav>
+        {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div style={{display:"flex",justifyContent:"center",gap:34,margin:"14px 0 18px"}}><button onClick={()=>openFollowList("following")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.following}</strong><div style={{fontSize:12,color:"#8a9299"}}>关注</div></button><button onClick={()=>openFollowList("followers")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.followers}</strong><div style={{fontSize:12,color:"#8a9299"}}>粉丝</div></button></div>{followListType && <div style={{margin:"0 16px 16px",padding:12,borderRadius:12,background:"#f7f8f9"}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}><strong>{followListType==="following"?"我的关注":"我的粉丝"}</strong><button onClick={()=>setFollowListType(null)} style={{border:0,background:"transparent",color:"#667085"}}>关闭</button></div>{followListBusy ? <div className="empty">正在加载…</div> : followList.length===0 ? <div className="empty">暂时没有{followListType==="following"?"关注的人":"粉丝"}</div> : followList.map((person:any)=><div key={person.id} className="friend-row"><span className="mini-avatar">{(person.display_name||"简").slice(0,1)}</span><span>{person.display_name||"简聊用户"}{person.bio ? <small>　{person.bio}</small> : null}</span><button onClick={()=>openPersonChat(person)}>发消息</button></div>)}</div>}{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={()=>setShowFavorites(true)}>★　我的收藏 <ChevronRight/></button><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
+        {showFavorites && <div onClick={()=>setShowFavorites(false)} style={{position:"fixed",inset:0,zIndex:120,background:"#0008",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}><div onClick={event=>event.stopPropagation()} style={{width:"min(480px,100%)",maxHeight:"82vh",background:"#fff",borderRadius:16,display:"flex",flexDirection:"column",overflow:"hidden"}}><div style={{padding:15,borderBottom:"1px solid #eee",display:"flex",justifyContent:"space-between",alignItems:"center"}}><strong>我的收藏</strong><button onClick={()=>setShowFavorites(false)} style={{border:0,background:"transparent",fontSize:20}}>×</button></div><div style={{padding:14,overflowY:"auto"}}>{chats.flatMap(chat=>chat.messages.filter(message=>favoriteMessageIds.includes(message.id)).map(message=>({chat,message}))).length===0 ? <div className="empty">还没有收藏的消息</div> : chats.flatMap(chat=>chat.messages.filter(message=>favoriteMessageIds.includes(message.id)).map(message=>({chat,message}))).map(({chat,message})=><div key={message.id} style={{padding:"10px 4px",borderBottom:"1px solid #f0f1f2"}}><div style={{fontSize:11,color:"#8a9299",marginBottom:5}}>{chat.name} · {message.time}</div><div style={{fontSize:14,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{message.deleted?"这条消息已删除":message.recalled?"消息已撤回":message.type==="image"?"[图片]":message.type==="voice"?"[语音]":message.type==="file"?"[文件]":message.text}</div><div style={{display:"flex",justifyContent:"flex-end",gap:10,marginTop:7}}><button onClick={()=>{setTab("chat");setActiveId(chat.id);setMobileConversation(true);setShowFavorites(false);setSearchJumpId(message.id);}} style={{border:0,background:"transparent",color:"#168b56",fontSize:12}}>查看原消息</button><button onClick={()=>toggleMessageFavorite(message.id)} style={{border:0,background:"transparent",color:"#87918b",fontSize:12}}>取消收藏</button></div></div>)}</div></div></div>}<nav className="bottom-nav">{tabs.map(({key,label,Icon})=><button key={key} className={tab===key?"active":""} onClick={()=>{setTab(key);setMobileConversation(false);}}><Icon size={21}/><span>{label}</span></button>)}</nav>
       </aside>
 
       <section className={`conversation ${mobileConversation ? "mobile-visible" : ""}`}>
@@ -1481,7 +1503,7 @@ function ChatApp({ session }: { session: any }) {
                   {(msg.reactions ?? []).map(item=><button key={item.reaction} type="button" onClick={event=>{event.stopPropagation();toggleMessageReaction(msg.id,item.reaction);}} style={{border:"1px solid "+(item.mine?"#16a36a":"#e5e8e6"),background:item.mine?"#eaf8f0":"#fff",borderRadius:14,padding:"2px 7px",fontSize:12}}>{item.reaction} {item.count}</button>)}
                   <button type="button" title="添加表情回应" onClick={event=>{event.stopPropagation();setReactionPickerId(current=>current===msg.id?null:msg.id);}} style={{border:"1px solid #e5e8e6",background:"#fff",borderRadius:14,padding:"2px 7px",fontSize:12,color:"#77817b"}}>＋</button>
                   {reactionPickerId===msg.id && <span style={{display:"inline-flex",gap:3,background:"#fff",border:"1px solid #e8ece9",borderRadius:16,padding:"3px 5px",boxShadow:"0 3px 12px #00000012"}}>{["👍","❤️","😂","😮","😢","🙏"].map(emoji=><button key={emoji} type="button" onClick={event=>{event.stopPropagation();toggleMessageReaction(msg.id,emoji);}} style={{border:0,background:"transparent",fontSize:17,padding:"2px"}}>{emoji}</button>)}</span>}
-                </div>}<time>{msg.time}{msg.mine && !msg.recalled && (msg.readCount ?? 0) > 0 ? (active.type === "group" ? " · 已读 " + msg.readCount : " · 已读") : msg.mine && !msg.recalled ? " · 未读" : ""}{selectionMode ? (selected ? " · 已选择" : " · 点击选择") : msg.mine && !msg.recalled ? " · 点击消息可撤回" : ""}</time>{!selectionMode && !msg.recalled && !msg.deleted && msg.mine && <><button type="button" onClick={event => { event.stopPropagation(); if (msg.type === "text") editMessage(msg.id); }} disabled={msg.type !== "text"} style={{marginLeft:8,border:0,background:"transparent",color:msg.type === "text" ? "#07a45b" : "#aab2ad",fontSize:11,padding:"2px 4px"}}>编辑</button><button type="button" onClick={event => { event.stopPropagation(); deleteMessage(msg.id); }} style={{marginLeft:5,border:0,background:"transparent",color:"#e05a5a",fontSize:11,padding:"2px 4px"}}>删除</button></>}{!selectionMode && !msg.recalled && !msg.deleted && msg.type === "text" && <button type="button" onClick={event => { event.stopPropagation(); copyMessageText(msg); }} style={{marginLeft:8,border:0,background:"transparent",color:copiedMessageId === msg.id ? "#07a45b" : "#87918b",fontSize:11,padding:"2px 4px"}}>{copiedMessageId === msg.id ? "已复制" : "复制"}</button>}</div>
+                </div>}<time>{msg.time}{msg.mine && !msg.recalled && (msg.readCount ?? 0) > 0 ? (active.type === "group" ? " · 已读 " + msg.readCount : " · 已读") : msg.mine && !msg.recalled ? " · 未读" : ""}{selectionMode ? (selected ? " · 已选择" : " · 点击选择") : msg.mine && !msg.recalled ? " · 点击消息可撤回" : ""}</time>{!selectionMode && !msg.recalled && !msg.deleted && msg.mine && <><button type="button" onClick={event => { event.stopPropagation(); if (msg.type === "text") editMessage(msg.id); }} disabled={msg.type !== "text"} style={{marginLeft:8,border:0,background:"transparent",color:msg.type === "text" ? "#07a45b" : "#aab2ad",fontSize:11,padding:"2px 4px"}}>编辑</button><button type="button" onClick={event => { event.stopPropagation(); deleteMessage(msg.id); }} style={{marginLeft:5,border:0,background:"transparent",color:"#e05a5a",fontSize:11,padding:"2px 4px"}}>删除</button></>}{!selectionMode && !msg.recalled && !msg.deleted && <button type="button" onClick={event => { event.stopPropagation(); toggleMessageFavorite(msg.id); }} style={{marginLeft:8,border:0,background:"transparent",color:msg.favorite?"#d69b28":"#87918b",fontSize:11,padding:"2px 4px"}}>{msg.favorite ? "★ 已收藏" : "☆ 收藏"}</button>}{!selectionMode && !msg.recalled && !msg.deleted && msg.type === "text" && <button type="button" onClick={event => { event.stopPropagation(); copyMessageText(msg); }} style={{marginLeft:8,border:0,background:"transparent",color:copiedMessageId === msg.id ? "#07a45b" : "#87918b",fontSize:11,padding:"2px 4px"}}>{copiedMessageId === msg.id ? "已复制" : "复制"}</button>}</div>
                 {msg.mine && <div className="avatar small self">我</div>}
               </div>;
             })}
