@@ -118,6 +118,7 @@ function ChatApp({ session }: { session: any }) {
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
   const [searchJumpId, setSearchJumpId] = useState<string | null>(null);
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [forwardViewer, setForwardViewer] = useState<any | null>(null);
 
   const [recording, setRecording] = useState(false);
@@ -173,6 +174,16 @@ function ChatApp({ session }: { session: any }) {
     if (!keyword) return chats;
     return chats.filter(chat => chat.name.toLowerCase().includes(keyword) || chat.messages.some(message => !message.recalled && message.text.toLowerCase().includes(keyword)));
   }, [chats, query]);
+  async function copyMessageText(message: Message) {
+    try {
+      await navigator.clipboard.writeText(message.text);
+      setCopiedMessageId(message.id);
+      window.setTimeout(() => setCopiedMessageId(current => current === message.id ? null : current), 1600);
+    } catch {
+      window.alert("复制失败，请检查浏览器剪贴板权限。");
+    }
+  }
+
   async function broadcastCallSignal(payload: any) {
     const channel = callChannelRef.current;
     if (!channel) throw new Error("通话信令尚未连接，请稍后重试。");
@@ -1256,7 +1267,7 @@ function ChatApp({ session }: { session: any }) {
                   : msg.type === "voice" && !msg.recalled ? <audio controls preload="none" src={msg.text} style={{maxWidth:"min(240px,65vw)"}}/>
                   : msg.type === "file" && !msg.recalled ? <a href={msg.text} download style={{color:"inherit",textDecoration:"underline",display:"block",maxWidth:"min(240px,65vw)",overflowWrap:"anywhere"}}>📎 {msg.fileName || "下载文件"}</a>
                   : msg.text}
-                </div><time>{msg.time}{selectionMode ? (selected ? " · 已选择" : " · 点击选择") : msg.mine && !msg.recalled ? " · 点击消息可撤回" : ""}</time></div>
+                </div><time>{msg.time}{selectionMode ? (selected ? " · 已选择" : " · 点击选择") : msg.mine && !msg.recalled ? " · 点击消息可撤回" : ""}</time>{!selectionMode && !msg.recalled && msg.type === "text" && <button type="button" onClick={event => { event.stopPropagation(); copyMessageText(msg); }} style={{marginLeft:8,border:0,background:"transparent",color:copiedMessageId === msg.id ? "#07a45b" : "#87918b",fontSize:11,padding:"2px 4px"}}>{copiedMessageId === msg.id ? "已复制" : "复制"}</button>}</div>
                 {msg.mine && <div className="avatar small self">我</div>}
               </div>;
             })}
