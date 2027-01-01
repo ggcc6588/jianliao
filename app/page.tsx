@@ -5,7 +5,7 @@ import { MessageCircle, Users, Compass, UserRound, Plus, Search, Phone, Video, P
 import { supabase } from "../lib/supabase";
 
 type Message = { id: string; text: string; mine: boolean; time: string };
-type Chat = { id: string; name: string; avatar: string; color: string; preview: string; time: string; type: string; created_by: string | null; messages: Message[] };
+type Chat = { id: string; name: string; avatar: string; avatar_url: string | null; color: string; preview: string; time: string; type: string; created_by: string | null; messages: Message[] };
 
 const tabs = [
   { key: "chat", label: "微信", Icon: MessageCircle },
@@ -141,7 +141,7 @@ function ChatApp({ session }: { session: any }) {
       const last = msgs[msgs.length - 1];
       const color = "#dce8f5";
       return {
-        id: conv.id, name, avatar: (name || "简").slice(0, 1), color, type: conv.type, created_by: conv.created_by ?? null,
+        id: conv.id, name, avatar: (name || "简").slice(0, 1), avatar_url: conv.avatar_url ?? null, color, type: conv.type, created_by: conv.created_by ?? null,
         preview: last ? (last.recalled_at ? "消息已撤回" : last.content || "新消息") : "开始聊天吧",
         time: last ? new Date(last.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : "",
         messages: msgs.map((m: any) => ({
@@ -338,6 +338,26 @@ function ChatApp({ session }: { session: any }) {
     setChatError("指令格式不正确。邀请用 +昵称，移除用 -昵称，退出输入 leave。");
   }
 
+
+  async function editGroup() {
+    if (!active || active.type !== "group") { setChatError("当前聊天不是群聊。"); return; }
+    if (active.created_by !== userId) { setChatError("只有群主可以修改群聊资料。"); return; }
+    const { data: conversation, error: readError } = await supabase.from("conversations")
+      .select("name,avatar_url").eq("id", active.id).single();
+    if (readError || !conversation) { setChatError(readError?.message ?? "读取群聊资料失败"); return; }
+    const name = window.prompt("修改群聊名称", conversation.name ?? active.name);
+    if (name === null) return;
+    if (!name.trim()) { setChatError("群聊名称不能为空。"); return; }
+    const avatarUrl = window.prompt("请输入群头像图片网址（留空则不修改）", conversation.avatar_url ?? "");
+    if (avatarUrl === null) return;
+    const updates: any = { name: name.trim() };
+    if (avatarUrl.trim()) updates.avatar_url = avatarUrl.trim();
+    const { error } = await supabase.from("conversations").update(updates).eq("id", active.id);
+    if (error) { setChatError(error.message); return; }
+    await loadChats();
+    setChatError("群聊资料已更新。");
+  }
+
   async function createChat() {
     const name = window.prompt("请输入对方的昵称");
     if (!name?.trim()) return;
@@ -395,7 +415,7 @@ function ChatApp({ session }: { session: any }) {
           <header className="conversation-header">
             <button className="back-button" onClick={()=>setMobileConversation(false)}><ArrowLeft size={20}/></button>
             <div><strong>{active.name}</strong><small>实时消息</small></div>
-            <div className="header-actions">{active.type === "group" && <button title="群成员管理" onClick={manageGroup}><Users size={19}/></button>}<button title="语音通话"><Phone size={19}/></button><button title="视频通话"><Video size={19}/></button><button title="更多" onClick={manageGroup}><MoreHorizontal size={21}/></button></div>
+            <div className="header-actions">{active.type === "group" && <button title="群成员管理" onClick={manageGroup}><Users size={19}/></button>}<button title="语音通话"><Phone size={19}/></button><button title="视频通话"><Video size={19}/></button><button title="群聊设置" onClick={editGroup}><MoreHorizontal size={21}/></button></div>
           </header>
           <div className="message-area">
             <div className="date-pill">聊天记录</div>
