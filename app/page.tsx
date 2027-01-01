@@ -662,7 +662,7 @@ function ChatApp({ session }: { session: any }) {
         window.alert("你没有允许通知权限。");
         return;
       }
-      const registration = await navigator.serviceWorker.register("/jianliao-sw.js");
+      const registration = await navigator.serviceWorker.register("/jianliao/jianliao-sw.js", { scope: "/jianliao/" });
       const subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(publicKey)
