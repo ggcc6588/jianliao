@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { MessageCircle, Users, Compass, UserRound, Plus, Search, Phone, Video, Paperclip, Smile, Mic, ArrowLeft, MoreHorizontal, Send, Image as ImageIcon, Bell, Shield, ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { MessageCircle, Users, Compass, UserRound, Plus, Search, Phone, Video, Paperclip, Smile, Mic, ArrowLeft, MoreHorizontal, Send, Image as ImageIcon, Bell, Shield, ChevronRight, LogOut } from "lucide-react";
+import { supabase } from "../lib/supabase";
 
 type Message = { id: number; text: string; mine: boolean; time: string };
 type Chat = { id: number; name: string; avatar: string; color: string; preview: string; time: string; unread?: number; messages: Message[] };
@@ -34,6 +35,90 @@ const tabs = [
 ];
 
 export default function Home() {
+  const [session, setSession] = useState<any>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setAuthLoading(false);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setAuthLoading(false);
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  async function submitAuth(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setAuthError("");
+    setAuthNotice("");
+    const normalizedPhone = phone.trim().replace(/[\\s()-]/g, "");
+    if (!/^\\+[1-9]\\d{7,14}$/.test(normalizedPhone)) {
+      setAuthError("请输入带国家区号的手机号，例如 +8613800000000。");
+      return;
+    }
+    if (password.length < 6) {
+      setAuthError("密码至少需要 6 位。");
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      if (authMode === "signup") {
+        const { data, error } = await supabase.auth.signUp({ phone: normalizedPhone, password });
+        if (error) throw error;
+        if (data.session) {
+          setSession(data.session);
+        } else {
+          setAuthNotice("注册申请已提交。如果项目要求手机验证，请先在 Supabase 关闭 Phone confirmations，才能实现免验证码注册。");
+        }
+      } else {
+        const { data, error } = await supabase.auth.signInWithPassword({ phone: normalizedPhone, password });
+        if (error) throw error;
+        setSession(data.session);
+      }
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "操作失败，请稍后重试。");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  if (authLoading) return <main className="auth-screen"><div className="auth-card"><div className="auth-logo">简</div><p>正在连接简聊…</p></div></main>;
+
+  if (!session) return (
+    <main className="auth-screen">
+      <form className="auth-card" onSubmit={submitAuth}>
+        <div className="auth-logo">简</div>
+        <h1>欢迎使用简聊</h1>
+        <p className="auth-subtitle">简单、轻快地和朋友保持联系</p>
+        <div className="auth-switch">
+          <button type="button" className={authMode === "login" ? "chosen" : ""} onClick={() => { setAuthMode("login"); setAuthError(""); setAuthNotice(""); }}>登录</button>
+          <button type="button" className={authMode === "signup" ? "chosen" : ""} onClick={() => { setAuthMode("signup"); setAuthError(""); setAuthNotice(""); }}>注册</button>
+        </div>
+        <label className="auth-label">手机号</label>
+        <input className="auth-input" type="tel" autoComplete="tel" placeholder="例如 +8613800000000" value={phone} onChange={e => setPhone(e.target.value)} />
+        <label className="auth-label">密码</label>
+        <input className="auth-input" type="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} placeholder="至少 6 位" value={password} onChange={e => setPassword(e.target.value)} />
+        {authError && <p className="auth-error">{authError}</p>}
+        {authNotice && <p className="auth-notice">{authNotice}</p>}
+        <button className="auth-submit" type="submit" disabled={authBusy}>{authBusy ? "请稍候…" : authMode === "login" ? "登录简聊" : "创建账号"}</button>
+        <p className="auth-footnote">手机号请填写国际区号，例如中国大陆 +86。</p>
+      </form>
+    </main>
+  );
+
+  return <ChatApp session={session} />;
+}
+
+function ChatApp({ session }: { session: any }) {
   const [tab, setTab] = useState("chat");
   const [chats, setChats] = useState(initialChats);
   const [activeId, setActiveId] = useState(1);
@@ -54,6 +139,10 @@ export default function Home() {
     setDraft("");
   }
 
+  async function signOut() {
+    await supabase.auth.signOut();
+  }
+
   return (
     <main className="app-shell">
       <aside className={`sidebar ${mobileConversation ? "mobile-hidden" : ""}`}>
@@ -71,9 +160,9 @@ export default function Home() {
             {visibleChats.length === 0 && <div className="empty">没有找到相关聊天</div>}
           </div>
         </>}
-        {tab === "contacts" && <section className="simple-list"><button>＋　新的朋友 <ChevronRight/></button><button>▦　群聊 <ChevronRight/></button><div className="section-caption">我的好友</div>{["小林","阿宁","周周"].map((n,i)=><button key={n}><span className="mini-avatar">{n[0]}</span>{n}<ChevronRight/></button>)}</section>}
+        {tab === "contacts" && <section className="simple-list"><button>＋　新的朋友 <ChevronRight/></button><button>▦　群聊 <ChevronRight/></button><div className="section-caption">我的好友</div>{["小林","阿宁","周周"].map(n=><button key={n}><span className="mini-avatar">{n[0]}</span>{n}<ChevronRight/></button>)}</section>}
         {tab === "discover" && <section className="simple-list"><button><Compass/>　扫一扫 <ChevronRight/></button><button><Users/>　群聊广场 <ChevronRight/></button></section>}
-        {tab === "me" && <section className="profile-card"><div className="avatar big">简</div><h2>简聊用户</h2><p>账号：尚未登录</p><div className="simple-list"><button><UserRound/>　个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button></div></section>}
+        {tab === "me" && <section className="profile-card"><div className="avatar big">简</div><h2>简聊用户</h2><p>账号：{session.user.phone ?? "已登录"}</p><div className="simple-list"><button><UserRound/>　个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
         <nav className="bottom-nav">{tabs.map(({key,label,Icon})=><button key={key} className={tab===key?"active":""} onClick={()=>{setTab(key);setMobileConversation(false);}}><Icon size={21}/><span>{label}</span></button>)}</nav>
       </aside>
 
@@ -98,7 +187,7 @@ export default function Home() {
             <button title="表情"><Smile/></button><button title="图片"><ImageIcon/></button><button title="文件"><Paperclip/></button>
             <button className="send-button" onClick={sendMessage} disabled={!draft.trim()}><Send size={18}/></button>
           </footer>
-          <div className="prototype-note">界面原型 · 消息仅在当前页面临时演示</div>
+          <div className="prototype-note">聊天界面仍在开发中，当前消息为演示内容</div>
         </> : <div className="placeholder"><div className="avatar big">简</div><h2>{tabs.find(t=>t.key===tab)?.label}</h2><p>这里将继续完善，接入真实账号和数据后即可使用。</p></div>}
       </section>
     </main>
