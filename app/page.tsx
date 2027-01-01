@@ -38,7 +38,7 @@ export default function Home() {
   const [session, setSession] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
-  const [phone, setPhone] = useState("");
+  const [nickname, setNickname] = useState("");
   const [password, setPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState("");
@@ -60,9 +60,9 @@ export default function Home() {
     e.preventDefault();
     setAuthError("");
     setAuthNotice("");
-    const normalizedPhone = phone.trim().replace(/[\s()-]/g, "");
-    if (!/^\+[1-9]\d{7,14}$/.test(normalizedPhone)) {
-      setAuthError("请输入带国家区号的手机号，例如 +8613800000000。");
+    const normalizedNickname = nickname.trim();
+    if (!normalizedNickname || normalizedNickname.length > 30) {
+      setAuthError("请输入 1 到 30 个字符的昵称。");
       return;
     }
     if (password.length < 6) {
@@ -71,12 +71,12 @@ export default function Home() {
     }
     setAuthBusy(true);
     try {
-      // Supabase password auth uses an internal, non-deliverable email alias.
-      // Users only enter their phone number; no mailbox or SMS is used.
-      const phoneDigits = normalizedPhone.replace(/\D/g, "");
-      const internalEmail = `p${phoneDigits}@accounts.jianliao.invalid`;
+      // Supabase email/password auth needs an email-shaped identifier.
+      // The nickname is converted to an internal alias; users never enter an email.
+      const nicknameCode = Array.from(normalizedNickname.toLowerCase()).map(ch => ch.codePointAt(0)!.toString(16)).join("");
+      const internalEmail = `u${nicknameCode}@login.jianliao.com`;
       if (authMode === "signup") {
-        const { data, error } = await supabase.auth.signUp({ email: internalEmail, password, options: { data: { phone_number: normalizedPhone } } });
+        const { data, error } = await supabase.auth.signUp({ email: internalEmail, password, options: { data: { nickname: normalizedNickname } } });
         if (error) throw error;
         if (data.session) {
           setSession(data.session);
@@ -107,14 +107,14 @@ export default function Home() {
           <button type="button" className={authMode === "login" ? "chosen" : ""} onClick={() => { setAuthMode("login"); setAuthError(""); setAuthNotice(""); }}>登录</button>
           <button type="button" className={authMode === "signup" ? "chosen" : ""} onClick={() => { setAuthMode("signup"); setAuthError(""); setAuthNotice(""); }}>注册</button>
         </div>
-        <label className="auth-label">手机号</label>
-        <input className="auth-input" type="tel" autoComplete="tel" placeholder="例如 +8613800000000" value={phone} onChange={e => setPhone(e.target.value)} />
+        <label className="auth-label">昵称</label>
+        <input className="auth-input" type="text" autoComplete="username" placeholder="请输入昵称" value={nickname} onChange={e => setNickname(e.target.value)} />
         <label className="auth-label">密码</label>
         <input className="auth-input" type="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} placeholder="至少 6 位" value={password} onChange={e => setPassword(e.target.value)} />
         {authError && <p className="auth-error">{authError}</p>}
         {authNotice && <p className="auth-notice">{authNotice}</p>}
         <button className="auth-submit" type="submit" disabled={authBusy}>{authBusy ? "请稍候…" : authMode === "login" ? "登录简聊" : "创建账号"}</button>
-        <p className="auth-footnote">手机号请填写国际区号，例如中国大陆 +86。</p>
+        <p className="auth-footnote">只需要昵称和密码，无需填写邮箱或手机号。昵称注册后作为登录账号使用。</p>
       </form>
     </main>
   );
