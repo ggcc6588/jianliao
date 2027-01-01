@@ -99,6 +99,9 @@ function ChatApp({ session }: { session: any }) {
   const [chats, setChats] = useState<Chat[]>([]);
   const [activeId, setActiveId] = useState("");
   const [query, setQuery] = useState("");
+  const [peopleQuery, setPeopleQuery] = useState("");
+  const [people, setPeople] = useState<any[]>([]);
+  const [peopleBusy, setPeopleBusy] = useState(false);
   const [draft, setDraft] = useState("");
   const [mobileConversation, setMobileConversation] = useState(false);
   const [loadingChats, setLoadingChats] = useState(true);
@@ -170,6 +173,29 @@ function ChatApp({ session }: { session: any }) {
     await loadChats();
   }
 
+  async function searchPeople() {
+    const value = peopleQuery.trim();
+    if (!value) { setPeople([]); return; }
+    setPeopleBusy(true); setChatError("");
+    const { data, error } = await supabase.from("profiles").select("id,display_name,avatar_url,bio").ilike("display_name", `%${value}%`).neq("id", userId).limit(20);
+    if (error) setChatError(error.message);
+    setPeople(data ?? []); setPeopleBusy(false);
+  }
+
+  async function openPersonChat(person: any) {
+    const { data: mine } = await supabase.from("conversation_members").select("conversation_id").eq("user_id", userId);
+    const ids = (mine ?? []).map((r: any) => r.conversation_id);
+    if (ids.length) {
+      const { data: shared } = await supabase.from("conversation_members").select("conversation_id").eq("user_id", person.id).in("conversation_id", ids).limit(1);
+      if (shared?.length) { await loadChats(); setActiveId(shared[0].conversation_id); setTab("chat"); setMobileConversation(true); return; }
+    }
+    const { data: conv, error } = await supabase.from("conversations").insert({ type: "direct", created_by: userId }).select("id").single();
+    if (error || !conv) { setChatError(error?.message ?? "创建聊天失败"); return; }
+    const { error: memberError } = await supabase.from("conversation_members").insert([{ conversation_id: conv.id, user_id: userId }, { conversation_id: conv.id, user_id: person.id }]);
+    if (memberError) { setChatError(memberError.message); return; }
+    await loadChats(); setActiveId(conv.id); setTab("chat"); setMobileConversation(true);
+  }
+
   async function createChat() {
     const name = window.prompt("请输入对方的昵称");
     if (!name?.trim()) return;
@@ -216,7 +242,7 @@ function ChatApp({ session }: { session: any }) {
             {!loadingChats && visibleChats.length === 0 && <div className="empty">还没有聊天，点右上角 + 输入好友昵称开始聊天</div>}
           </div>
         </>}
-        {tab === "contacts" && <section className="simple-list"><button onClick={createChat}>＋　通过昵称添加聊天 <ChevronRight/></button><div className="section-caption">最近聊天</div>{chats.map(c=><button key={c.id} onClick={()=>{setTab("chat");setActiveId(c.id);setMobileConversation(true);}}><span className="mini-avatar">{c.avatar}</span>{c.name}<ChevronRight/></button>)}</section>}
+        {tab === "contacts" && <section className="simple-list"><label className="search"><Search size={17}/><input value={peopleQuery} onChange={e=>setPeopleQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")searchPeople();}} placeholder="搜索用户昵称"/></label><button onClick={searchPeople}><Search size={17}/>　搜索用户</button>{peopleBusy && <div className="empty">正在搜索…</div>}{people.map(person=><button key={person.id} onClick={()=>openPersonChat(person)}><span className="mini-avatar">{(person.display_name||"简").slice(0,1)}</span><span>{person.display_name||"未设置昵称"}{person.bio ? <small>　{person.bio}</small> : null}</span><span>发消息　<ChevronRight/></span></button>)}{!peopleBusy && peopleQuery.trim() && people.length===0 && <div className="empty">没有找到用户，试试完整昵称。</div>}<div className="section-caption">最近聊天</div>{chats.map(c=><button key={c.id} onClick={()=>{setTab("chat");setActiveId(c.id);setMobileConversation(true);}}><span className="mini-avatar">{c.avatar}</span>{c.name}<ChevronRight/></button>)}</section>}
         {tab === "discover" && <section className="simple-list"><button><Compass/>　扫一扫 <ChevronRight/></button><button><Users/>　群聊广场 <ChevronRight/></button></section>}
         {tab === "me" && <section className="profile-card"><div className="avatar big">简</div><h2>{session.user.user_metadata?.nickname ?? "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div className="simple-list"><button><UserRound/>　个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
         <nav className="bottom-nav">{tabs.map(({key,label,Icon})=><button key={key} className={tab===key?"active":""} onClick={()=>{setTab(key);setMobileConversation(false);}}><Icon size={21}/><span>{label}</span></button>)}</nav>
