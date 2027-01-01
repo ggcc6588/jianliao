@@ -122,9 +122,6 @@ function ChatApp({ session }: { session: any }) {
   const userId = session.user.id;
   const active = chats.find(c => c.id === activeId) ?? chats[0];
   const visibleChats = useMemo(() => chats.filter(c => c.name.toLowerCase().includes(query.toLowerCase())), [chats, query]);
-  const postTopics = (content: string) => Array.from(new Set(Array.from(content.matchAll(/#([\\p{L}\\p{N}_-]{1,30})/gu), match => match[1])));
-  const topicList = useMemo(() => Array.from(new Set(posts.flatMap(post => postTopics(post.content || "")))), [posts]);
-  const visiblePosts = useMemo(() => selectedTopic ? posts.filter(post => postTopics(post.content || "").includes(selectedTopic)) : posts, [posts, selectedTopic]);
 
   useEffect(() => {
     supabase.from("profiles").select("id,display_name,bio,avatar_url").eq("id", userId).maybeSingle()
