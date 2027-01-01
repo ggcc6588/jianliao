@@ -111,7 +111,6 @@ function ChatApp({ session }: { session: any }) {
   const [myProfile, setMyProfile] = useState<any>(null);
   const [posts, setPosts] = useState<any[]>([]);
   const [postsLoading, setPostsLoading] = useState(false);
-  const [userIdPlaceholder, setUserIdPlaceholder] = useState("");
   const userId = session.user.id;
   const active = chats.find(c => c.id === activeId) ?? chats[0];
   const visibleChats = useMemo(() => chats.filter(c => c.name.toLowerCase().includes(query.toLowerCase())), [chats, query]);
@@ -142,7 +141,7 @@ function ChatApp({ session }: { session: any }) {
   async function loadPosts() {
     setPostsLoading(true);
     const { data, error } = await supabase.from("posts")
-      .select("id,user_id,title,正文").order("id", { ascending: false }).limit(50);
+      .select("id,user_id,content,visibility,created_at").order("created_at", { ascending: false }).limit(50);
     if (error) { setChatError(error.message); setPostsLoading(false); return; }
     const ids = [...new Set((data ?? []).map((p: any) => p.user_id))];
     const { data: profiles } = ids.length
@@ -154,13 +153,11 @@ function ChatApp({ session }: { session: any }) {
   }
 
   async function createPost() {
-    const title = window.prompt("给这条动态起个标题（可留空）", "");
-    if (title === null) return;
     const body = window.prompt("写下你想分享的内容", "");
     if (body === null) return;
     if (!body.trim()) { setChatError("动态内容不能为空。"); return; }
     const { error } = await supabase.from("posts").insert({
-      user_id: userId, title: title.trim(), "正文": body.trim()
+      user_id: userId, content: body.trim(), visibility: "public"
     });
     if (error) { setChatError(error.message); return; }
     await loadPosts();
@@ -488,8 +485,7 @@ function ChatApp({ session }: { session: any }) {
               <div className="mini-avatar">{(post.author?.display_name || "简").slice(0,1)}</div>
               <div><strong>{post.author?.display_name || "简聊用户"}</strong><div style={{fontSize:12,color:"#999"}}>简聊动态</div></div>
             </div>
-            {post.title && <strong style={{display:"block",marginBottom:6}}>{post.title}</strong>}
-            <p style={{margin:"0 0 12px",lineHeight:1.7,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{post["正文"]}</p>
+            <p style={{margin:"0 0 12px",lineHeight:1.7,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{post.content}</p>
             <div style={{fontSize:12,color:"#9aa0a6"}}>动态 #{post.id}</div>
           </article>)}
         </section>}
