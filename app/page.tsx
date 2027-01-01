@@ -108,9 +108,33 @@ function ChatApp({ session }: { session: any }) {
   const [mobileConversation, setMobileConversation] = useState(false);
   const [loadingChats, setLoadingChats] = useState(true);
   const [chatError, setChatError] = useState("");
+  const [myProfile, setMyProfile] = useState<any>(null);
   const userId = session.user.id;
   const active = chats.find(c => c.id === activeId) ?? chats[0];
   const visibleChats = useMemo(() => chats.filter(c => c.name.toLowerCase().includes(query.toLowerCase())), [chats, query]);
+
+  useEffect(() => {
+    supabase.from("profiles").select("id,display_name,bio,avatar_url").eq("id", userId).maybeSingle()
+      .then(({ data }) => { if (data) setMyProfile(data); });
+  }, [userId]);
+
+  async function editProfile() {
+    const currentName = myProfile?.display_name || session.user.user_metadata?.nickname || "";
+    const name = window.prompt("设置公开昵称（不会改变登录时使用的昵称）", currentName);
+    if (name === null) return;
+    if (!name.trim() || name.trim().length > 30) { setChatError("公开昵称需为 1 到 30 个字符。"); return; }
+    const bio = window.prompt("填写个人简介（可留空）", myProfile?.bio || "");
+    if (bio === null) return;
+    const avatarUrl = window.prompt("填写头像图片网址（可留空）", myProfile?.avatar_url || "");
+    if (avatarUrl === null) return;
+    const updates = { display_name: name.trim(), bio: bio.trim(), avatar_url: avatarUrl.trim() || null };
+    const { data, error } = await supabase.from("profiles").update(updates).eq("id", userId)
+      .select("id,display_name,bio,avatar_url").maybeSingle();
+    if (error) { setChatError(error.message); return; }
+    if (!data) { setChatError("资料没有更新成功，请检查个人资料表的更新权限。"); return; }
+    setMyProfile(data);
+    setChatError("个人资料已更新。");
+  }
 
   async function loadChats() {
     setChatError("");
@@ -418,7 +442,7 @@ function ChatApp({ session }: { session: any }) {
         </>}
         {tab === "contacts" && <section className="simple-list"><div className="section-caption">新的好友申请</div>{friendRequests.map(r=><div className="friend-row" key={r.id}><span className="mini-avatar">{(r.person?.display_name||"简").slice(0,1)}</span><span>{r.person?.display_name||"用户"}<small>　请求添加你为好友</small></span><button onClick={()=>acceptFriendRequest(r.id)}>接受</button></div>)}{friendRequests.length===0 && <div className="empty">暂无新的好友申请</div>}<div className="section-caption">我的好友（{friends.length}）</div>{friends.map(f=><button key={f.id} onClick={()=>f.person && openPersonChat(f.person)}><span className="mini-avatar">{(f.person?.display_name||"简").slice(0,1)}</span>{f.person?.display_name||"好友"}<span>发消息　<ChevronRight/></span></button>)}<div className="section-caption">搜索并添加好友</div><label className="search"><Search size={17}/><input value={peopleQuery} onChange={e=>setPeopleQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")searchPeople();}} placeholder="搜索用户昵称"/></label><button onClick={searchPeople}><Search size={17}/>　搜索用户</button>{peopleBusy && <div className="empty">正在搜索…</div>}{people.map(person=><div className="friend-row" key={person.id}><span className="mini-avatar">{(person.display_name||"简").slice(0,1)}</span><span>{person.display_name||"未设置昵称"}{person.bio ? <small>　{person.bio}</small> : null}</span><button onClick={()=>sendFriendRequest(person)}>加好友</button><button onClick={()=>openPersonChat(person)}>发消息</button></div>)}{!peopleBusy && peopleQuery.trim() && people.length===0 && <div className="empty">没有找到用户，试试完整昵称。</div>}<div className="section-caption">最近聊天</div>{chats.map(c=><button key={c.id} onClick={()=>{setTab("chat");setActiveId(c.id);setMobileConversation(true);}}><span className="mini-avatar">{c.avatar}</span>{c.name}<ChevronRight/></button>)}</section>}
         {tab === "discover" && <section className="simple-list"><button><Compass/>　扫一扫 <ChevronRight/></button><button><Users/>　群聊广场 <ChevronRight/></button></section>}
-        {tab === "me" && <section className="profile-card"><div className="avatar big">简</div><h2>{session.user.user_metadata?.nickname ?? "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div className="simple-list"><button><UserRound/>　个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
+        {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p>{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
         <nav className="bottom-nav">{tabs.map(({key,label,Icon})=><button key={key} className={tab===key?"active":""} onClick={()=>{setTab(key);setMobileConversation(false);}}><Icon size={21}/><span>{label}</span></button>)}</nav>
       </aside>
 
