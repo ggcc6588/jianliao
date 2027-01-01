@@ -158,10 +158,17 @@ function ChatApp({ session }: { session: any }) {
 
   useEffect(() => {
     loadChats();
-    const channel = supabase.channel("jianliao-messages-" + userId)
+    loadFriends();
+    const messageChannel = supabase.channel("jianliao-messages-" + userId)
       .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, () => { loadChats(); })
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    const friendRequestChannel = supabase.channel("jianliao-friend-requests-" + userId)
+      .on("postgres_changes", { event: "*", schema: "public", table: "friend_requests", filter: "recipient_id=eq." + userId }, () => { loadFriends(); })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(messageChannel);
+      supabase.removeChannel(friendRequestChannel);
+    };
   }, [userId]);
 
   async function sendMessage() {
