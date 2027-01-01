@@ -7,11 +7,7 @@ create table if not exists public.message_reactions (
   conversation_id uuid not null references public.conversations(id) on delete cascade,
   reaction text not null check (reaction in ('👍','❤️','😂','😮','😢','🙏')),
   created_at timestamptz not null default now(),
-  primary key (message_id, user_id),
-  constraint message_reactions_message_conversation_fk
-    foreign key (message_id, conversation_id)
-    references public.messages(id, conversation_id)
-    on delete cascade
+  primary key (message_id, user_id)
 );
 
 create index if not exists message_reactions_conversation_idx
@@ -39,7 +35,7 @@ with check (
   and exists (
     select 1 from public.messages m
     where m.id = message_id
-      and m.conversation_id = conversation_id
+      and m.conversation_id = message_reactions.conversation_id
       and m.deleted_at is null
   )
 );
