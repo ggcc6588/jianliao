@@ -247,6 +247,33 @@ function ChatApp({ session }: { session: any }) {
     await loadChats(); setActiveId(conv.id); setTab("chat"); setMobileConversation(true);
   }
 
+  async function createGroup() {
+    const groupName = window.prompt("请输入群聊名称");
+    if (!groupName?.trim()) return;
+    const namesText = window.prompt("请输入要邀请的好友昵称，多个昵称用中文逗号或英文逗号分隔");
+    if (!namesText?.trim()) return;
+    const names = [...new Set(namesText.split(/[,，、]/).map((name: string) => name.trim()).filter(Boolean))];
+    const { data: profiles, error: profileError } = await supabase.from("profiles")
+      .select("id,display_name").in("display_name", names);
+    if (profileError) { setChatError(profileError.message); return; }
+    const found = (profiles ?? []).filter((p: any) => p.id !== userId);
+    const foundNames = new Set(found.map((p: any) => p.display_name));
+    const missing = names.filter(name => !foundNames.has(name));
+    if (missing.length) { setChatError("没有找到这些昵称：" + missing.join("、")); return; }
+    if (!found.length) { setChatError("至少邀请一位其他用户。"); return; }
+    const { data: conv, error: createError } = await supabase.from("conversations")
+      .insert({ type: "group", name: groupName.trim(), created_by: userId }).select("id").single();
+    if (createError || !conv) { setChatError(createError?.message ?? "创建群聊失败"); return; }
+    const members = [{ conversation_id: conv.id, user_id: userId }, ...found.map((p: any) => ({ conversation_id: conv.id, user_id: p.id }))];
+    const { error: memberError } = await supabase.from("conversation_members").insert(members);
+    if (memberError) { setChatError(memberError.message); return; }
+    await loadChats();
+    setActiveId(conv.id);
+    setTab("chat");
+    setMobileConversation(true);
+    setChatError("群聊已创建。");
+  }
+
   async function createChat() {
     const name = window.prompt("请输入对方的昵称");
     if (!name?.trim()) return;
@@ -280,7 +307,7 @@ function ChatApp({ session }: { session: any }) {
       <aside className={`sidebar ${mobileConversation ? "mobile-hidden" : ""}`}>
         <header className="list-header">
           <div><div className="eyebrow">JIANLIAO</div><h1>{tabs.find(t => t.key === tab)?.label}</h1></div>
-          <button className="icon-button" aria-label="发起聊天" onClick={createChat}><Plus size={21}/></button>
+          <div className="header-actions"><button className="icon-button" aria-label="创建群聊" title="创建群聊" onClick={createGroup}><Users size={19}/></button><button className="icon-button" aria-label="发起聊天" title="发起聊天" onClick={createChat}><Plus size={21}/></button></div>
         </header>
         {tab === "chat" && <>
           <label className="search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索好友、聊天记录"/></label>
