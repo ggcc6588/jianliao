@@ -5,7 +5,7 @@ import { MessageCircle, Users, Compass, UserRound, Plus, Search, Phone, Video, P
 import { supabase } from "../lib/supabase";
 
 type Message = { id: string; text: string; mine: boolean; time: string };
-type Chat = { id: string; name: string; avatar: string; color: string; preview: string; time: string; messages: Message[] };
+type Chat = { id: string; name: string; avatar: string; color: string; preview: string; time: string; type: string; created_by: string | null; messages: Message[] };
 
 const tabs = [
   { key: "chat", label: "微信", Icon: MessageCircle },
@@ -120,7 +120,7 @@ function ChatApp({ session }: { session: any }) {
     const ids = (memberships ?? []).map((m: any) => m.conversation_id);
     if (!ids.length) { setChats([]); setActiveId(""); setLoadingChats(false); return; }
     const { data: conversations, error: convError } = await supabase
-      .from("conversations").select("id,type,name,avatar_url,created_at").in("id", ids).order("created_at", { ascending: false });
+      .from("conversations").select("id,type,name,avatar_url,created_at,created_by").in("id", ids).order("created_at", { ascending: false });
     if (convError) { setChatError(convError.message); setLoadingChats(false); return; }
     const { data: memberRows } = await supabase.from("conversation_members")
       .select("conversation_id,user_id").in("conversation_id", ids);
@@ -141,7 +141,7 @@ function ChatApp({ session }: { session: any }) {
       const last = msgs[msgs.length - 1];
       const color = "#dce8f5";
       return {
-        id: conv.id, name, avatar: (name || "简").slice(0, 1), color,
+        id: conv.id, name, avatar: (name || "简").slice(0, 1), color, type: conv.type, created_by: conv.created_by ?? null,
         preview: last ? (last.recalled_at ? "消息已撤回" : last.content || "新消息") : "开始聊天吧",
         time: last ? new Date(last.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : "",
         messages: msgs.map((m: any) => ({
@@ -274,6 +274,70 @@ function ChatApp({ session }: { session: any }) {
     setChatError("群聊已创建。");
   }
 
+  async function manageGroup() {
+    if (!active || active.type !== "group") {
+      setChatError("当前聊天不是群聊。");
+      return;
+    }
+    const { data: conversation, error: conversationError } = await supabase.from("conversations")
+      .select("id,created_by").eq("id", active.id).single();
+    if (conversationError || !conversation) { setChatError(conversationError?.message ?? "读取群聊信息失败"); return; }
+    const { data: members, error: membersError } = await supabase.from("conversation_members")
+      .select("user_id").eq("conversation_id", active.id);
+    if (membersError) { setChatError(membersError.message); return; }
+    const memberIds = (members ?? []).map((m: any) => m.user_id);
+    const { data: profiles, error: profilesError } = await supabase.from("profiles")
+      .select("id,display_name").in("id", memberIds);
+    if (profilesError) { setChatError(profilesError.message); return; }
+    const names = (profiles ?? []).map((p: any) => p.id === userId ? (p.display_name || "我") : (p.display_name || "用户"));
+    const isOwner = conversation.created_by === userId;
+    const action = window.prompt(
+      "群成员（" + names.join("、") + "）\\n" +
+      (isOwner ? "输入 +昵称 邀请成员；输入 -昵称 移除成员；输入 leave 退出群聊。" : "输入 leave 退出群聊。")
+    );
+    if (!action?.trim()) return;
+    const command = action.trim();
+    if (command.toLowerCase() === "leave") {
+      if (isOwner && memberIds.length > 1) {
+        setChatError("群主请先转让群主身份或移除其他成员后再退出。");
+        return;
+      }
+      const { error } = await supabase.from("conversation_members").delete()
+        .eq("conversation_id", active.id).eq("user_id", userId);
+      if (error) { setChatError(error.message); return; }
+      await loadChats();
+      setMobileConversation(false);
+      setChatError("已退出群聊。");
+      return;
+    }
+    if (!isOwner) { setChatError("只有群主可以邀请或移除成员。"); return; }
+    if (command.startsWith("+")) {
+      const nickname = command.slice(1).trim();
+      if (!nickname) { setChatError("请输入要邀请的用户昵称。"); return; }
+      const { data: person, error: personError } = await supabase.from("profiles")
+        .select("id,display_name").eq("display_name", nickname).neq("id", userId).limit(1).maybeSingle();
+      if (personError || !person) { setChatError(personError?.message ?? "没有找到该昵称对应的用户。"); return; }
+      if (memberIds.includes(person.id)) { setChatError("该用户已经在群聊中。"); return; }
+      const { error } = await supabase.from("conversation_members").insert({ conversation_id: active.id, user_id: person.id });
+      if (error) { setChatError(error.message); return; }
+      await loadChats();
+      setChatError("已邀请 " + nickname + " 加入群聊。");
+      return;
+    }
+    if (command.startsWith("-")) {
+      const nickname = command.slice(1).trim();
+      const person = (profiles ?? []).find((p: any) => p.display_name === nickname && p.id !== userId);
+      if (!person) { setChatError("群内没有找到该昵称的成员，或不能移除群主。"); return; }
+      const { error } = await supabase.from("conversation_members").delete()
+        .eq("conversation_id", active.id).eq("user_id", person.id);
+      if (error) { setChatError(error.message); return; }
+      await loadChats();
+      setChatError("已将 " + nickname + " 移出群聊。");
+      return;
+    }
+    setChatError("指令格式不正确。邀请用 +昵称，移除用 -昵称，退出输入 leave。");
+  }
+
   async function createChat() {
     const name = window.prompt("请输入对方的昵称");
     if (!name?.trim()) return;
@@ -331,7 +395,7 @@ function ChatApp({ session }: { session: any }) {
           <header className="conversation-header">
             <button className="back-button" onClick={()=>setMobileConversation(false)}><ArrowLeft size={20}/></button>
             <div><strong>{active.name}</strong><small>实时消息</small></div>
-            <div className="header-actions"><button title="语音通话"><Phone size={19}/></button><button title="视频通话"><Video size={19}/></button><button title="更多"><MoreHorizontal size={21}/></button></div>
+            <div className="header-actions">{active.type === "group" && <button title="群成员管理" onClick={manageGroup}><Users size={19}/></button>}<button title="语音通话"><Phone size={19}/></button><button title="视频通话"><Video size={19}/></button><button title="更多" onClick={manageGroup}><MoreHorizontal size={21}/></button></div>
           </header>
           <div className="message-area">
             <div className="date-pill">聊天记录</div>
