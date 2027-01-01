@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Users, Compass, UserRound, Plus, Search, Phone, Video, Paperclip, Smile, Mic, ArrowLeft, MoreHorizontal, Send, Image as ImageIcon, Bell, Shield, ChevronRight, LogOut } from "lucide-react";
 import { supabase } from "../lib/supabase";
 
-type Message = { id: string; text: string; type: string; fileName?: string; mine: boolean; recalled: boolean; deleted: boolean; time: string; readCount?: number };
+type Message = { id: string; text: string; type: string; fileName?: string; mine: boolean; recalled: boolean; deleted: boolean; time: string; readCount?: number; reactions?: Array<{ reaction: string; count: number; mine: boolean }> };
 type Chat = { id: string; name: string; avatar: string; avatar_url: string | null; color: string; preview: string; time: string; type: string; created_by: string | null; messages: Message[] };
 
 const tabs = [
@@ -125,6 +125,7 @@ function ChatApp({ session }: { session: any }) {
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
   const [searchJumpId, setSearchJumpId] = useState<string | null>(null);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const [reactionPickerId, setReactionPickerId] = useState<string | null>(null);
   const [forwardViewer, setForwardViewer] = useState<any | null>(null);
 
   const [recording, setRecording] = useState(false);
@@ -802,6 +803,18 @@ function ChatApp({ session }: { session: any }) {
     const { data: readRows } = ownMessageIds.length
       ? await supabase.from("message_reads").select("message_id,user_id").in("message_id", ownMessageIds)
       : { data: [] as any[] };
+    const messageIds = (rows ?? []).map((row: any) => row.id);
+    const { data: reactionRows } = messageIds.length
+      ? await supabase.from("message_reactions").select("message_id,user_id,reaction").in("message_id", messageIds)
+      : { data: [] as any[] };
+    const reactionMap = new Map<string, Array<{ reaction: string; count: number; mine: boolean }>>();
+    (reactionRows ?? []).forEach((row: any) => {
+      const list = reactionMap.get(row.message_id) ?? [];
+      const existing = list.find(item => item.reaction === row.reaction);
+      if (existing) { existing.count += 1; existing.mine = existing.mine || row.user_id === userId; }
+      else list.push({ reaction: row.reaction, count: 1, mine: row.user_id === userId });
+      reactionMap.set(row.message_id, list);
+    });
     const readCountMap = new Map<string, number>();
     (readRows ?? []).forEach((read: any) => readCountMap.set(read.message_id, (readCountMap.get(read.message_id) ?? 0) + 1));
     const imageUrls = new Map<string, string>();
@@ -834,6 +847,7 @@ function ChatApp({ session }: { session: any }) {
           recalled: Boolean(m.recalled_at),
           deleted: Boolean(m.deleted_at),
           readCount: readCountMap.get(m.id) ?? 0,
+          reactions: reactionMap.get(m.id) ?? [],
           time: new Date(m.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
         }))
       };
@@ -858,12 +872,16 @@ function ChatApp({ session }: { session: any }) {
     const readChannel = supabase.channel("jianliao-message-reads-" + userId)
       .on("postgres_changes", { event: "*", schema: "public", table: "message_reads" }, () => { loadChats(); })
       .subscribe();
+    const reactionChannel = supabase.channel("jianliao-message-reactions-" + userId)
+      .on("postgres_changes", { event: "*", schema: "public", table: "message_reactions" }, () => { loadChats(); })
+      .subscribe();
     const friendRequestChannel = supabase.channel("jianliao-friend-requests-" + userId)
       .on("postgres_changes", { event: "*", schema: "public", table: "friend_requests", filter: "recipient_id=eq." + userId }, () => { loadFriends(); })
       .subscribe();
     return () => {
       supabase.removeChannel(messageChannel);
       supabase.removeChannel(readChannel);
+      supabase.removeChannel(reactionChannel);
       supabase.removeChannel(friendRequestChannel);
     };
   }, [userId]);
@@ -952,6 +970,28 @@ function ChatApp({ session }: { session: any }) {
     if (error) { setChatError(error.message); return; }
     await loadChats();
     setChatError("消息已删除。");
+  }
+
+  async function toggleMessageReaction(messageId: string, reaction: string) {
+    if (!active) return;
+    const message = active.messages.find(item => item.id === messageId);
+    if (!message || message.deleted || message.recalled) return;
+    const current = message.reactions?.find(item => item.mine);
+    const { data: existing, error: lookupError } = await supabase.from("message_reactions")
+      .select("reaction").eq("message_id", messageId).eq("user_id", userId).maybeSingle();
+    if (lookupError) { setChatError(lookupError.message); return; }
+    if (existing?.reaction === reaction) {
+      const { error } = await supabase.from("message_reactions").delete().eq("message_id", messageId).eq("user_id", userId);
+      if (error) { setChatError(error.message); return; }
+    } else if (existing) {
+      const { error } = await supabase.from("message_reactions").update({ reaction }).eq("message_id", messageId).eq("user_id", userId);
+      if (error) { setChatError(error.message); return; }
+    } else {
+      const { error } = await supabase.from("message_reactions").insert({ message_id: messageId, user_id: userId, conversation_id: active.id, reaction });
+      if (error) { setChatError(error.message); return; }
+    }
+    setReactionPickerId(null);
+    await loadChats();
   }
 
   function announceTyping() {
@@ -1393,7 +1433,11 @@ function ChatApp({ session }: { session: any }) {
                   : msg.type === "voice" && !msg.recalled ? <audio controls preload="none" src={msg.text} style={{maxWidth:"min(240px,65vw)"}}/>
                   : msg.type === "file" && !msg.recalled ? <a href={msg.text} download style={{color:"inherit",textDecoration:"underline",display:"block",maxWidth:"min(240px,65vw)",overflowWrap:"anywhere"}}>📎 {msg.fileName || "下载文件"}</a>
                   : msg.text}
-                </div><time>{msg.time}{msg.mine && !msg.recalled && (msg.readCount ?? 0) > 0 ? (active.type === "group" ? " · 已读 " + msg.readCount : " · 已读") : msg.mine && !msg.recalled ? " · 未读" : ""}{selectionMode ? (selected ? " · 已选择" : " · 点击选择") : msg.mine && !msg.recalled ? " · 点击消息可撤回" : ""}</time>{!selectionMode && !msg.recalled && !msg.deleted && msg.mine && <><button type="button" onClick={event => { event.stopPropagation(); if (msg.type === "text") editMessage(msg.id); }} disabled={msg.type !== "text"} style={{marginLeft:8,border:0,background:"transparent",color:msg.type === "text" ? "#07a45b" : "#aab2ad",fontSize:11,padding:"2px 4px"}}>编辑</button><button type="button" onClick={event => { event.stopPropagation(); deleteMessage(msg.id); }} style={{marginLeft:5,border:0,background:"transparent",color:"#e05a5a",fontSize:11,padding:"2px 4px"}}>删除</button></>}{!selectionMode && !msg.recalled && !msg.deleted && msg.type === "text" && <button type="button" onClick={event => { event.stopPropagation(); copyMessageText(msg); }} style={{marginLeft:8,border:0,background:"transparent",color:copiedMessageId === msg.id ? "#07a45b" : "#87918b",fontSize:11,padding:"2px 4px"}}>{copiedMessageId === msg.id ? "已复制" : "复制"}</button>}</div>
+                </div>{!msg.deleted && !msg.recalled && <div style={{display:"flex",alignItems:"center",gap:5,flexWrap:"wrap",marginTop:5}}>
+                  {(msg.reactions ?? []).map(item=><button key={item.reaction} type="button" onClick={event=>{event.stopPropagation();toggleMessageReaction(msg.id,item.reaction);}} style={{border:"1px solid "+(item.mine?"#16a36a":"#e5e8e6"),background:item.mine?"#eaf8f0":"#fff",borderRadius:14,padding:"2px 7px",fontSize:12}}>{item.reaction} {item.count}</button>)}
+                  <button type="button" title="添加表情回应" onClick={event=>{event.stopPropagation();setReactionPickerId(current=>current===msg.id?null:msg.id);}} style={{border:"1px solid #e5e8e6",background:"#fff",borderRadius:14,padding:"2px 7px",fontSize:12,color:"#77817b"}}>＋</button>
+                  {reactionPickerId===msg.id && <span style={{display:"inline-flex",gap:3,background:"#fff",border:"1px solid #e8ece9",borderRadius:16,padding:"3px 5px",boxShadow:"0 3px 12px #00000012"}}>{["👍","❤️","😂","😮","😢","🙏"].map(emoji=><button key={emoji} type="button" onClick={event=>{event.stopPropagation();toggleMessageReaction(msg.id,emoji);}} style={{border:0,background:"transparent",fontSize:17,padding:"2px"}}>{emoji}</button>)}</span>}
+                </div>}<time>{msg.time}{msg.mine && !msg.recalled && (msg.readCount ?? 0) > 0 ? (active.type === "group" ? " · 已读 " + msg.readCount : " · 已读") : msg.mine && !msg.recalled ? " · 未读" : ""}{selectionMode ? (selected ? " · 已选择" : " · 点击选择") : msg.mine && !msg.recalled ? " · 点击消息可撤回" : ""}</time>{!selectionMode && !msg.recalled && !msg.deleted && msg.mine && <><button type="button" onClick={event => { event.stopPropagation(); if (msg.type === "text") editMessage(msg.id); }} disabled={msg.type !== "text"} style={{marginLeft:8,border:0,background:"transparent",color:msg.type === "text" ? "#07a45b" : "#aab2ad",fontSize:11,padding:"2px 4px"}}>编辑</button><button type="button" onClick={event => { event.stopPropagation(); deleteMessage(msg.id); }} style={{marginLeft:5,border:0,background:"transparent",color:"#e05a5a",fontSize:11,padding:"2px 4px"}}>删除</button></>}{!selectionMode && !msg.recalled && !msg.deleted && msg.type === "text" && <button type="button" onClick={event => { event.stopPropagation(); copyMessageText(msg); }} style={{marginLeft:8,border:0,background:"transparent",color:copiedMessageId === msg.id ? "#07a45b" : "#87918b",fontSize:11,padding:"2px 4px"}}>{copiedMessageId === msg.id ? "已复制" : "复制"}</button>}</div>
                 {msg.mine && <div className="avatar small self">我</div>}
               </div>;
             })}
