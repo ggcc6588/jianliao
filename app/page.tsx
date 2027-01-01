@@ -127,6 +127,7 @@ function ChatApp({ session }: { session: any }) {
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const groupCallActiveRef = useRef(false);
   const groupPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const groupPendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const [groupRemoteStreams, setGroupRemoteStreams] = useState<Array<{ id: string; stream: MediaStream }>>([]);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
@@ -183,6 +184,7 @@ function ChatApp({ session }: { session: any }) {
     groupCallActiveRef.current = false;
     groupPeersRef.current.forEach(pc => pc.close());
     groupPeersRef.current.clear();
+    groupPendingIceRef.current.clear();
     setGroupRemoteStreams([]);
     pendingIceCandidatesRef.current = [];
     localStreamRef.current?.getTracks().forEach(track => track.stop());
@@ -413,6 +415,9 @@ function ChatApp({ session }: { session: any }) {
           const pc = await createGroupPeer(payload.from, callMode, localStreamRef.current);
           if (pc) {
             await pc.setRemoteDescription(new RTCSessionDescription(payload.offer));
+            const queuedCandidates = groupPendingIceRef.current.get(payload.from) ?? [];
+            groupPendingIceRef.current.delete(payload.from);
+            for (const candidate of queuedCandidates) await pc.addIceCandidate(new RTCIceCandidate(candidate));
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             await broadcastCallSignal({ type: "group-answer", from: userId, to: payload.from, answer });
@@ -423,6 +428,7 @@ function ChatApp({ session }: { session: any }) {
         } else if (payload?.type === "group-candidate" && payload.to === userId && payload.candidate) {
           const pc = groupPeersRef.current.get(payload.from);
           if (pc && pc.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
+          else groupPendingIceRef.current.set(payload.from, [...(groupPendingIceRef.current.get(payload.from) ?? []), payload.candidate]);
         } else if (payload?.type === "group-hangup" && payload.from !== userId) {
           const pc = groupPeersRef.current.get(payload.from);
           pc?.close();
@@ -1205,7 +1211,7 @@ function ChatApp({ session }: { session: any }) {
             <div><strong>{active.name}</strong><small>实时消息</small></div>
             <div className="header-actions"><button title={selectionMode ? "取消选择" : "选择消息"} onClick={() => { setSelectionMode(!selectionMode); setSelectedMessageIds([]); }}>{selectionMode ? "取消" : "选择"}</button>{active.type === "group" && <button title="群成员管理" onClick={manageGroup}><Users size={19}/></button>}<button title="语音通话" onClick={()=>startCall("audio")}><Phone size={19}/></button><button title="视频通话" onClick={()=>startCall("video")}><Video size={19}/></button><button title="群聊设置" onClick={editGroup}><MoreHorizontal size={21}/></button></div>
           </header>
-          {callStatus !== "idle" && <div style={{background:"#17231d",color:"#fff",padding:14,display:"flex",flexDirection:"column",gap:10,alignItems:"center",zIndex:3}}><strong>{callStatus === "incoming" ? (incomingOfferRef.current?.type === "group-invite" ? "收到群通话邀请" : (callMode === "video" ? "收到视频通话" : "收到语音通话")) : callStatus === "active" ? "通话已接通" : "正在连接通话…"}</strong><audio ref={remoteAudioRef} autoPlay/><>{callMode === "video" && <div style={{display:"flex",gap:8,width:"100%",justifyContent:"center",flexWrap:"wrap"}}><video ref={remoteVideoRef} autoPlay playsInline style={{width:"48%",maxHeight:180,background:"#000",borderRadius:10}}/><video ref={localVideoRef} autoPlay muted playsInline style={{width:"30%",maxHeight:130,background:"#000",borderRadius:10}}/>{groupRemoteStreams.map(item => <video key={item.id} autoPlay playsInline ref={element => { if (element && element.srcObject !== item.stream) element.srcObject = item.stream; }} style={{width:"30%",maxHeight:130,background:"#000",borderRadius:10}}/>)}</div>}</>{callStatus === "incoming" && <button onClick={acceptCall} style={{border:0,borderRadius:20,padding:"9px 22px",background:"#16a36a",color:"#fff"}}>接听</button>}{callStatus !== "incoming" && <div style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"center"}}><button onClick={toggleMicrophone} style={{border:0,borderRadius:18,padding:"8px 12px"}}>{micMuted ? "开启麦克风" : "静音麦克风"}</button>{callMode === "video" && <button onClick={toggleCamera} style={{border:0,borderRadius:18,padding:"8px 12px"}}>{cameraEnabled ? "关闭摄像头" : "开启摄像头"}</button>}<button onClick={toggleSpeakerOutput} style={{border:0,borderRadius:18,padding:"8px 12px"}}>{speakerOutput === "speaker" ? "切换听筒" : "切换扬声器"}</button></div>}<button onClick={()=>closeCall(true)} style={{border:0,borderRadius:20,padding:"9px 22px",background:"#e5484d",color:"#fff"}}>{callStatus === "incoming" ? "拒绝" : "挂断"}</button>{callError && <small>{callError}</small>}</div>}
+          {callStatus !== "idle" && <div style={{background:"#17231d",color:"#fff",padding:14,display:"flex",flexDirection:"column",gap:10,alignItems:"center",zIndex:3}}><strong>{callStatus === "incoming" ? (incomingOfferRef.current?.type === "group-invite" ? "收到群通话邀请" : (callMode === "video" ? "收到视频通话" : "收到语音通话")) : callStatus === "active" ? "通话已接通" : "正在连接通话…"}</strong><audio ref={remoteAudioRef} autoPlay/>{groupRemoteStreams.map(item => <audio key={"audio-" + item.id} autoPlay ref={element => { if (element && element.srcObject !== item.stream) element.srcObject = item.stream; }} />)}<>{callMode === "video" && <div style={{display:"flex",gap:8,width:"100%",justifyContent:"center",flexWrap:"wrap"}}><video ref={remoteVideoRef} autoPlay playsInline style={{width:"48%",maxHeight:180,background:"#000",borderRadius:10}}/><video ref={localVideoRef} autoPlay muted playsInline style={{width:"30%",maxHeight:130,background:"#000",borderRadius:10}}/>{groupRemoteStreams.map(item => <video key={item.id} autoPlay playsInline ref={element => { if (element && element.srcObject !== item.stream) element.srcObject = item.stream; }} style={{width:"30%",maxHeight:130,background:"#000",borderRadius:10}}/>)}</div>}</>{callStatus === "incoming" && <button onClick={acceptCall} style={{border:0,borderRadius:20,padding:"9px 22px",background:"#16a36a",color:"#fff"}}>接听</button>}{callStatus !== "incoming" && <div style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"center"}}><button onClick={toggleMicrophone} style={{border:0,borderRadius:18,padding:"8px 12px"}}>{micMuted ? "开启麦克风" : "静音麦克风"}</button>{callMode === "video" && <button onClick={toggleCamera} style={{border:0,borderRadius:18,padding:"8px 12px"}}>{cameraEnabled ? "关闭摄像头" : "开启摄像头"}</button>}<button onClick={toggleSpeakerOutput} style={{border:0,borderRadius:18,padding:"8px 12px"}}>{speakerOutput === "speaker" ? "切换听筒" : "切换扬声器"}</button></div>}<button onClick={()=>closeCall(true)} style={{border:0,borderRadius:20,padding:"9px 22px",background:"#e5484d",color:"#fff"}}>{callStatus === "incoming" ? "拒绝" : "挂断"}</button>{callError && <small>{callError}</small>}</div>}
           <div className="message-area">
             <div className="date-pill">聊天记录</div>
             {active.messages.map(msg=>{
