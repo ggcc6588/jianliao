@@ -71,23 +71,15 @@ export default function Home() {
     }
     setAuthBusy(true);
     try {
-      // Supabase email/password auth needs an email-shaped identifier.
-      // The nickname is converted to an internal alias; users never enter an email.
-      const nicknameCode = Array.from(normalizedNickname.toLowerCase()).map(ch => ch.codePointAt(0)!.toString(16)).join("");
-      const internalEmail = `u${nicknameCode}@gmail.com`;
-      if (authMode === "signup") {
-        const { data, error } = await supabase.auth.signUp({ email: internalEmail, password, options: { data: { nickname: normalizedNickname } } });
-        if (error) throw error;
-        if (data.session) {
-          setSession(data.session);
-        } else {
-          setAuthNotice("注册申请已提交。若未自动登录，请检查 Supabase 的邮箱确认是否已关闭。");
-        }
-      } else {
-        const { data, error } = await supabase.auth.signInWithPassword({ email: internalEmail, password });
-        if (error) throw error;
-        setSession(data.session);
-      }
+      const { data, error } = await supabase.functions.invoke("nickname-auth", {
+        body: { mode: authMode, nickname: normalizedNickname, password }
+      });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      if (!data?.session) throw new Error("登录服务暂时没有返回会话，请稍后重试。");
+      const { error: sessionError } = await supabase.auth.setSession(data.session);
+      if (sessionError) throw sessionError;
+      setSession(data.session);
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "操作失败，请稍后重试。");
     } finally {
