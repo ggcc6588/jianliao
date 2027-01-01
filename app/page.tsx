@@ -126,6 +126,9 @@ function ChatApp({ session }: { session: any }) {
   const [searchJumpId, setSearchJumpId] = useState<string | null>(null);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [reactionPickerId, setReactionPickerId] = useState<string | null>(null);
+  const [chatBackgrounds, setChatBackgrounds] = useState<Record<string, string>>({});
+  const [backgroundsReady, setBackgroundsReady] = useState(false);
+  const [backgroundPickerOpen, setBackgroundPickerOpen] = useState(false);
   const [forwardViewer, setForwardViewer] = useState<any | null>(null);
 
   const [recording, setRecording] = useState(false);
@@ -178,6 +181,35 @@ function ChatApp({ session }: { session: any }) {
     supabase.from("message_reads").upsert(ids.map(message_id => ({ message_id, user_id: userId })), { onConflict: "message_id,user_id", ignoreDuplicates: true })
       .then(({ error }) => { if (!error) ids.forEach(id => readMarkedRef.current.add(id)); });
   }, [activeId, chats, userId]);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("jianliao-backgrounds-" + userId);
+      if (saved) setChatBackgrounds(JSON.parse(saved));
+    } catch {}
+    setBackgroundsReady(true);
+  }, [userId]);
+  useEffect(() => {
+    if (!backgroundsReady) return;
+    try { window.localStorage.setItem("jianliao-backgrounds-" + userId, JSON.stringify(chatBackgrounds)); } catch {}
+  }, [chatBackgrounds, backgroundsReady, userId]);
+  function setActiveChatBackground(background: string) {
+    if (!active) return;
+    setChatBackgrounds(current => {
+      const next = { ...current };
+      if (background) next[active.id] = background;
+      else delete next[active.id];
+      return next;
+    });
+    setBackgroundPickerOpen(false);
+  }
+  const backgroundChoices = [
+    { label: "默认", value: "" },
+    { label: "薄荷", value: "linear-gradient(135deg,#eaf8ef,#f4fbf6)" },
+    { label: "天空", value: "linear-gradient(135deg,#eaf3ff,#f5f8ff)" },
+    { label: "奶油", value: "linear-gradient(135deg,#fff5e8,#fffaf3)" },
+    { label: "薰衣草", value: "linear-gradient(135deg,#f1edff,#faf7ff)" },
+    { label: "浅灰", value: "#f0f2f3" }
+  ];
   useEffect(() => {
     try {
       const savedPins = window.localStorage.getItem("jianliao-pinned-" + userId);
@@ -1417,10 +1449,17 @@ function ChatApp({ session }: { session: any }) {
           <header className="conversation-header">
             <button className="back-button" onClick={()=>setMobileConversation(false)}><ArrowLeft size={20}/></button>
             <div><strong>{active.name}</strong><small>实时消息</small></div>
-            <div className="header-actions"><button title={selectionMode ? "取消选择" : "选择消息"} onClick={() => { setSelectionMode(!selectionMode); setSelectedMessageIds([]); }}>{selectionMode ? "取消" : "选择"}</button>{active.type === "group" && <button title="群成员管理" onClick={manageGroup}><Users size={19}/></button>}<button title="语音通话" onClick={()=>startCall("audio")}><Phone size={19}/></button><button title="视频通话" onClick={()=>startCall("video")}><Video size={19}/></button><button title="群聊设置" onClick={editGroup}><MoreHorizontal size={21}/></button></div>
+            <div className="header-actions"><button title="聊天背景" onClick={()=>setBackgroundPickerOpen(open=>!open)}>背景</button><button title={selectionMode ? "取消选择" : "选择消息"} onClick={() => { setSelectionMode(!selectionMode); setSelectedMessageIds([]); }}>{selectionMode ? "取消" : "选择"}</button>{active.type === "group" && <button title="群成员管理" onClick={manageGroup}><Users size={19}/></button>}<button title="语音通话" onClick={()=>startCall("audio")}><Phone size={19}/></button><button title="视频通话" onClick={()=>startCall("video")}><Video size={19}/></button><button title="群聊设置" onClick={editGroup}><MoreHorizontal size={21}/></button></div>
           </header>
           {callStatus !== "idle" && <div style={{background:"#17231d",color:"#fff",padding:14,display:"flex",flexDirection:"column",gap:10,alignItems:"center",zIndex:3}}><strong>{callStatus === "incoming" ? (incomingOfferRef.current?.type === "group-invite" ? "收到群通话邀请" : (callMode === "video" ? "收到视频通话" : "收到语音通话")) : callStatus === "active" ? "通话已接通" : "正在连接通话…"}</strong>{active.type === "group" && callStatus !== "incoming" && <small>群通话成员：{groupRemoteStreams.length + 1} 人（包含自己）</small>}<audio ref={remoteAudioRef} autoPlay/>{groupRemoteStreams.map(item => <audio key={"audio-" + item.id} autoPlay ref={element => { if (element && element.srcObject !== item.stream) element.srcObject = item.stream; }} />)}<>{callMode === "video" && <div style={{display:"flex",gap:8,width:"100%",justifyContent:"center",flexWrap:"wrap"}}><video ref={remoteVideoRef} autoPlay playsInline style={{width:"48%",maxHeight:180,background:"#000",borderRadius:10}}/><video ref={localVideoRef} autoPlay muted playsInline style={{width:"30%",maxHeight:130,background:"#000",borderRadius:10}}/>{groupRemoteStreams.map(item => <video key={item.id} autoPlay playsInline ref={element => { if (element && element.srcObject !== item.stream) element.srcObject = item.stream; }} style={{width:"30%",maxHeight:130,background:"#000",borderRadius:10}}/>)}</div>}</>{callStatus === "incoming" && <button onClick={acceptCall} style={{border:0,borderRadius:20,padding:"9px 22px",background:"#16a36a",color:"#fff"}}>接听</button>}{callStatus !== "incoming" && <div style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"center"}}><button onClick={toggleMicrophone} style={{border:0,borderRadius:18,padding:"8px 12px"}}>{micMuted ? "开启麦克风" : "静音麦克风"}</button>{callMode === "video" && <button onClick={toggleCamera} style={{border:0,borderRadius:18,padding:"8px 12px"}}>{cameraEnabled ? "关闭摄像头" : "开启摄像头"}</button>}<button onClick={toggleSpeakerOutput} style={{border:0,borderRadius:18,padding:"8px 12px"}}>{speakerOutput === "speaker" ? "切换听筒" : "切换扬声器"}</button></div>}<button onClick={()=>closeCall(true)} style={{border:0,borderRadius:20,padding:"9px 22px",background:"#e5484d",color:"#fff"}}>{callStatus === "incoming" ? "拒绝" : "挂断"}</button>{callError && <small>{callError}</small>}</div>}
-          <div className="message-area">
+          {backgroundPickerOpen && <div style={{position:"absolute",top:66,right:14,zIndex:30,width:"min(280px,80vw)",background:"#fff",border:"1px solid #e7ebe8",borderRadius:14,padding:12,boxShadow:"0 8px 28px #00000018"}}>
+            <div style={{fontSize:13,fontWeight:600,color:"#344039",marginBottom:10}}>设置当前聊天背景</div>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:7}}>
+              {backgroundChoices.map(choice=><button key={choice.label} type="button" onClick={()=>setActiveChatBackground(choice.value)} style={{height:54,border:"1px solid "+((chatBackgrounds[active.id]??"")===choice.value?"#16a36a":"#e7ebe8"),borderRadius:9,background:choice.value||"#f7f8fa",color:"#58635d",fontSize:12}}>{choice.label}</button>)}
+            </div>
+            <button type="button" onClick={()=>setBackgroundPickerOpen(false)} style={{marginTop:9,width:"100%",height:32,border:0,borderRadius:8,background:"#f4f6f5",color:"#68736d",fontSize:12}}>关闭</button>
+          </div>}
+          <div className="message-area" style={{background:chatBackgrounds[active.id]||undefined}}>
             <div className="date-pill">聊天记录</div>
             {active.messages.map(msg=>{
               const forward = msg.type === "forward" && !msg.recalled && !msg.deleted ? readForwardPayload(msg.text) : null;
