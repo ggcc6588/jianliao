@@ -105,6 +105,7 @@ function ChatApp({ session }: { session: any }) {
   const [friendRequests, setFriendRequests] = useState<any[]>([]);
   const [friends, setFriends] = useState<any[]>([]);
   const [followingIds, setFollowingIds] = useState<string[]>([]);
+  const [myFollowStats, setMyFollowStats] = useState({ followers: 0, following: 0 });
   const [draft, setDraft] = useState("");
   const [mobileConversation, setMobileConversation] = useState(false);
   const [loadingChats, setLoadingChats] = useState(true);
@@ -122,6 +123,17 @@ function ChatApp({ session }: { session: any }) {
   useEffect(() => {
     supabase.from("profiles").select("id,display_name,bio,avatar_url").eq("id", userId).maybeSingle()
       .then(({ data }) => { if (data) setMyProfile(data); });
+  }, [userId]);
+
+  useEffect(() => {
+    async function loadFollowStats() {
+      const [{ count: followers }, { count: following }] = await Promise.all([
+        supabase.from("follows").select("*", { count: "exact", head: true }).eq("following_id", userId),
+        supabase.from("follows").select("*", { count: "exact", head: true }).eq("follower_id", userId)
+      ]);
+      setMyFollowStats({ followers: followers ?? 0, following: following ?? 0 });
+    }
+    loadFollowStats();
   }, [userId]);
 
   async function editProfile() {
@@ -635,7 +647,7 @@ function ChatApp({ session }: { session: any }) {
             </div>}
           </article>)}
         </section>}
-        {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p>{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
+        {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div style={{display:"flex",justifyContent:"center",gap:34,margin:"14px 0 18px"}}><div style={{textAlign:"center"}}><strong style={{fontSize:20}}>{myFollowStats.following}</strong><div style={{fontSize:12,color:"#8a9299"}}>关注</div></div><div style={{textAlign:"center"}}><strong style={{fontSize:20}}>{myFollowStats.followers}</strong><div style={{fontSize:12,color:"#8a9299"}}>粉丝</div></div></div>{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
         <nav className="bottom-nav">{tabs.map(({key,label,Icon})=><button key={key} className={tab===key?"active":""} onClick={()=>{setTab(key);setMobileConversation(false);}}><Icon size={21}/><span>{label}</span></button>)}</nav>
       </aside>
 
