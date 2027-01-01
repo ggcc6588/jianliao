@@ -268,9 +268,15 @@ function ChatApp({ session }: { session: any }) {
       if (remoteStream) setGroupRemoteStreams(current => [...current.filter(item => item.id !== remoteId), { id: remoteId, stream: remoteStream }]);
     };
     pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "connected") {
+        setCallStatus("active");
+        setCallError("");
+      }
       if (pc.connectionState === "failed" || pc.connectionState === "closed") {
-        groupPeersRef.current.delete(remoteId);
+        if (groupPeersRef.current.get(remoteId) === pc) groupPeersRef.current.delete(remoteId);
+        groupPendingIceRef.current.delete(remoteId);
         setGroupRemoteStreams(current => current.filter(item => item.id !== remoteId));
+        if (pc.connectionState === "failed") setCallError("群通话中有成员连接失败，请检查网络后重试。");
       }
     };
     return pc;
