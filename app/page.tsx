@@ -256,7 +256,7 @@ function ChatApp({ session }: { session: any }) {
       return;
     }
     const { data: post, error } = await supabase.from("posts").insert({
-      user_id: verifiedUserId, content: body.trim(), visibility
+      content: body.trim(), visibility
     }).select("id").single();
     if (error || !post) { setChatError(error?.message ?? "发布动态失败。"); setPostBusy(false); return; }
     const imageRecords: any[] = [];
