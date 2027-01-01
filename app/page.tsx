@@ -118,6 +118,16 @@ function ChatApp({ session }: { session: any }) {
 
   const [recording, setRecording] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
+  const [callStatus, setCallStatus] = useState<"idle" | "incoming" | "calling" | "active">("idle");
+  const [callMode, setCallMode] = useState<"audio" | "video">("audio");
+  const [callError, setCallError] = useState("");
+  const localVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const callChannelRef = useRef<any>(null);
+  const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const incomingOfferRef = useRef<any>(null);
+  const callModeRef = useRef<"audio" | "video">("audio");
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const voiceChunks = useRef<Blob[]>([]);
   const chatImageInput = useRef<HTMLInputElement>(null);
@@ -138,6 +148,129 @@ function ChatApp({ session }: { session: any }) {
     if (!keyword) return chats;
     return chats.filter(chat => chat.name.toLowerCase().includes(keyword) || chat.messages.some(message => !message.recalled && message.text.toLowerCase().includes(keyword)));
   }, [chats, query]);
+  async function broadcastCallSignal(payload: any) {
+    const channel = callChannelRef.current;
+    if (!channel) throw new Error("通话信令尚未连接，请稍后重试。");
+    const result = await channel.send({ type: "broadcast", event: "signal", payload });
+    if (result !== "ok") throw new Error("通话信令发送失败，请检查网络后重试。");
+  }
+
+  function closeCall(sendHangup = false) {
+    if (sendHangup) broadcastCallSignal({ type: "hangup" }).catch(() => {});
+    peerConnectionRef.current?.close();
+    peerConnectionRef.current = null;
+    localStreamRef.current?.getTracks().forEach(track => track.stop());
+    localStreamRef.current = null;
+    if (localVideoRef.current) localVideoRef.current.srcObject = null;
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    incomingOfferRef.current = null;
+    setCallStatus("idle");
+    setCallError("");
+  }
+
+  function makePeerConnection(mode: "audio" | "video") {
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }]
+    });
+    peerConnectionRef.current = pc;
+    pc.onicecandidate = event => {
+      if (event.candidate) broadcastCallSignal({ type: "candidate", candidate: event.candidate }).catch(() => {});
+    };
+    pc.ontrack = event => {
+      const stream = event.streams[0];
+      if (remoteVideoRef.current && stream) {
+        remoteVideoRef.current.srcObject = stream;
+        remoteVideoRef.current.play().catch(() => {});
+      }
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "connected") setCallStatus("active");
+      if (["failed", "disconnected", "closed"].includes(pc.connectionState)) {
+        if (pc.connectionState === "failed") setCallError("网络连接失败，可能需要 TURN 中继服务。");
+        if (pc.connectionState === "closed") setCallStatus("idle");
+      }
+    };
+    return pc;
+  }
+
+  async function startCall(mode: "audio" | "video") {
+    if (!active || active.type !== "direct" || callStatus !== "idle") {
+      setCallError("目前只支持一对一语音或视频通话。");
+      return;
+    }
+    try {
+      setCallError("");
+      callModeRef.current = mode;
+      setCallMode(mode);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: mode === "video" });
+      localStreamRef.current = stream;
+      if (localVideoRef.current && mode === "video") localVideoRef.current.srcObject = stream;
+      const pc = makePeerConnection(mode);
+      stream.getTracks().forEach(track => pc.addTrack(track, stream));
+      setCallStatus("calling");
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await broadcastCallSignal({ type: "offer", offer, mode });
+    } catch (error) {
+      closeCall();
+      setCallError(error instanceof Error ? error.message : "无法发起通话，请检查麦克风和摄像头权限。");
+    }
+  }
+
+  async function acceptCall() {
+    const offerData = incomingOfferRef.current;
+    if (!offerData) return;
+    try {
+      callModeRef.current = offerData.mode === "video" ? "video" : "audio";
+      setCallMode(callModeRef.current);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: callModeRef.current === "video" });
+      localStreamRef.current = stream;
+      if (localVideoRef.current && callModeRef.current === "video") localVideoRef.current.srcObject = stream;
+      const pc = makePeerConnection(callModeRef.current);
+      stream.getTracks().forEach(track => pc.addTrack(track, stream));
+      await pc.setRemoteDescription(new RTCSessionDescription(offerData.offer));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await broadcastCallSignal({ type: "answer", answer });
+      setCallStatus("calling");
+    } catch (error) {
+      closeCall(true);
+      setCallError(error instanceof Error ? error.message : "接听失败，请检查设备权限。");
+    }
+  }
+
+  useEffect(() => {
+    if (!activeId) return;
+    const channel = supabase.channel("jianliao-call-" + activeId, { config: { broadcast: { self: false } } });
+    callChannelRef.current = channel;
+    channel.on("broadcast", { event: "signal" }, async ({ payload }: any) => {
+      try {
+        if (payload?.type === "offer" && callStatus === "idle") {
+          incomingOfferRef.current = payload;
+          setCallMode(payload.mode === "video" ? "video" : "audio");
+          setCallStatus("incoming");
+        } else if (payload?.type === "answer" && peerConnectionRef.current) {
+          await peerConnectionRef.current.setRemoteDescription(new RTCSessionDescription(payload.answer));
+        } else if (payload?.type === "candidate" && peerConnectionRef.current && payload.candidate) {
+          await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(payload.candidate));
+        } else if (payload?.type === "hangup") {
+          closeCall(false);
+        }
+      } catch (error) {
+        setCallError(error instanceof Error ? error.message : "通话信令处理失败。");
+      }
+    }).subscribe();
+    return () => {
+      if (callChannelRef.current === channel) callChannelRef.current = null;
+      supabase.removeChannel(channel);
+      closeCall();
+    };
+  }, [activeId]);
+
+  useEffect(() => {
+    if (localVideoRef.current && localStreamRef.current && callMode === "video") localVideoRef.current.srcObject = localStreamRef.current;
+  }, [callStatus, callMode]);
+
 
   useEffect(() => {
     supabase.from("profiles").select("id,display_name,bio,avatar_url").eq("id", userId).maybeSingle()
@@ -880,8 +1013,9 @@ function ChatApp({ session }: { session: any }) {
           <header className="conversation-header">
             <button className="back-button" onClick={()=>setMobileConversation(false)}><ArrowLeft size={20}/></button>
             <div><strong>{active.name}</strong><small>实时消息</small></div>
-            <div className="header-actions"><button title={selectionMode ? "取消选择" : "选择消息"} onClick={() => { setSelectionMode(!selectionMode); setSelectedMessageIds([]); }}>{selectionMode ? "取消" : "选择"}</button>{active.type === "group" && <button title="群成员管理" onClick={manageGroup}><Users size={19}/></button>}<button title="语音通话"><Phone size={19}/></button><button title="视频通话"><Video size={19}/></button><button title="群聊设置" onClick={editGroup}><MoreHorizontal size={21}/></button></div>
+            <div className="header-actions"><button title={selectionMode ? "取消选择" : "选择消息"} onClick={() => { setSelectionMode(!selectionMode); setSelectedMessageIds([]); }}>{selectionMode ? "取消" : "选择"}</button>{active.type === "group" && <button title="群成员管理" onClick={manageGroup}><Users size={19}/></button>}<button title="语音通话" onClick={()=>startCall("audio")}><Phone size={19}/></button><button title="视频通话" onClick={()=>startCall("video")}><Video size={19}/></button><button title="群聊设置" onClick={editGroup}><MoreHorizontal size={21}/></button></div>
           </header>
+          {callStatus !== "idle" && <div style={{background:"#17231d",color:"#fff",padding:14,display:"flex",flexDirection:"column",gap:10,alignItems:"center",zIndex:3}}><strong>{callStatus === "incoming" ? (callMode === "video" ? "收到视频通话" : "收到语音通话") : callStatus === "active" ? "通话已接通" : "正在连接通话…"}</strong>{callMode === "video" && <div style={{display:"flex",gap:8,width:"100%",justifyContent:"center"}}><video ref={remoteVideoRef} autoPlay playsInline style={{width:"48%",maxHeight:180,background:"#000",borderRadius:10}}/><video ref={localVideoRef} autoPlay muted playsInline style={{width:"30%",maxHeight:130,background:"#000",borderRadius:10}}/></div>}{callStatus === "incoming" && <button onClick={acceptCall} style={{border:0,borderRadius:20,padding:"9px 22px",background:"#16a36a",color:"#fff"}}>接听</button>}<button onClick={()=>closeCall(true)} style={{border:0,borderRadius:20,padding:"9px 22px",background:"#e5484d",color:"#fff"}}>{callStatus === "incoming" ? "拒绝" : "挂断"}</button>{callError && <small>{callError}</small>}</div>}
           <div className="message-area">
             <div className="date-pill">聊天记录</div>
             {active.messages.map(msg=>{
