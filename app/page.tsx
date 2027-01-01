@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { MessageCircle, Users, Compass, UserRound, Plus, Search, Phone, Video, Paperclip, Smile, Mic, ArrowLeft, MoreHorizontal, Send, Image as ImageIcon, Bell, Shield, ChevronRight, LogOut } from "lucide-react";
 import { supabase } from "../lib/supabase";
 
-type Message = { id: string; text: string; mine: boolean; time: string };
+type Message = { id: string; text: string; mine: boolean; recalled: boolean; time: string };
 type Chat = { id: string; name: string; avatar: string; avatar_url: string | null; color: string; preview: string; time: string; type: string; created_by: string | null; messages: Message[] };
 
 const tabs = [
@@ -147,6 +147,7 @@ function ChatApp({ session }: { session: any }) {
         messages: msgs.map((m: any) => ({
           id: m.id, text: m.recalled_at ? "消息已撤回" : (m.content ?? ""),
           mine: m.sender_id === userId,
+          recalled: Boolean(m.recalled_at),
           time: new Date(m.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
         }))
       };
@@ -170,6 +171,17 @@ function ChatApp({ session }: { session: any }) {
       supabase.removeChannel(friendRequestChannel);
     };
   }, [userId]);
+
+  async function recallMessage(messageId: string) {
+    const message = active?.messages.find(m => m.id === messageId);
+    if (!message?.mine || message.recalled || !active) return;
+    if (!window.confirm("确定撤回这条消息吗？")) return;
+    const { error } = await supabase.from("messages").update({ recalled_at: new Date().toISOString() })
+      .eq("id", messageId).eq("sender_id", userId).is("recalled_at", null);
+    if (error) { setChatError(error.message); return; }
+    await loadChats();
+    setChatError("消息已撤回。");
+  }
 
   async function sendMessage() {
     const value = draft.trim();
@@ -421,7 +433,7 @@ function ChatApp({ session }: { session: any }) {
             <div className="date-pill">聊天记录</div>
             {active.messages.map(msg=><div key={msg.id} className={`message-line ${msg.mine?"mine":""}`}>
               {!msg.mine && <div className="avatar small" style={{background:active.color}}>{active.avatar_url ? <img src={active.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : active.avatar}</div>}
-              <div className="message-content"><div className="bubble">{msg.text}</div><time>{msg.time}</time></div>
+              <div className="message-content"><div className="bubble" onClick={() => msg.mine && !msg.recalled && recallMessage(msg.id)} title={msg.mine && !msg.recalled ? "点击撤回这条消息" : undefined} style={msg.mine && !msg.recalled ? {cursor:"pointer"} : undefined}>{msg.text}</div><time>{msg.time}{msg.mine && !msg.recalled ? " · 点击消息可撤回" : ""}</time></div>
               {msg.mine && <div className="avatar small self">我</div>}
             </div>)}
           </div>
