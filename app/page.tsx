@@ -60,8 +60,8 @@ export default function Home() {
     e.preventDefault();
     setAuthError("");
     setAuthNotice("");
-    const normalizedPhone = phone.trim().replace(/[\\s()-]/g, "");
-    if (!/^\\+[1-9]\\d{7,14}$/.test(normalizedPhone)) {
+    const normalizedPhone = phone.trim().replace(/[\s()-]/g, "");
+    if (!/^\+[1-9]\d{7,14}$/.test(normalizedPhone)) {
       setAuthError("请输入带国家区号的手机号，例如 +8613800000000。");
       return;
     }
@@ -73,15 +73,15 @@ export default function Home() {
     try {
       // Supabase password auth uses an internal, non-deliverable email alias.
       // Users only enter their phone number; no mailbox or SMS is used.
-      const phoneDigits = normalizedPhone.replace(/\\D/g, "");
+      const phoneDigits = normalizedPhone.replace(/\D/g, "");
       const internalEmail = `p${phoneDigits}@accounts.jianliao.invalid`;
       if (authMode === "signup") {
-        const { data, error } = await supabase.auth.signUp({ email: internalEmail, password });
+        const { data, error } = await supabase.auth.signUp({ email: internalEmail, password, options: { data: { phone_number: normalizedPhone } } });
         if (error) throw error;
         if (data.session) {
           setSession(data.session);
         } else {
-          setAuthNotice("注册申请已提交。请确认 Supabase 已关闭 Email confirmations（邮箱确认），否则后台会等待一个不存在的邮箱完成确认。");
+          setAuthNotice("注册申请已提交。若未自动登录，请检查 Supabase 的邮箱确认是否已关闭。");
         }
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({ email: internalEmail, password });
