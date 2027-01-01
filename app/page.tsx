@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Users, Compass, UserRound, Plus, Search, Phone, Video, Paperclip, Smile, Mic, ArrowLeft, MoreHorizontal, Send, Image as ImageIcon, Bell, Shield, ChevronRight, LogOut } from "lucide-react";
 import { supabase } from "../lib/supabase";
 
-type Message = { id: string; text: string; type: string; fileName?: string; mine: boolean; recalled: boolean; time: string };
+type Message = { id: string; text: string; type: string; fileName?: string; mine: boolean; recalled: boolean; time: string; readCount?: number };
 type Chat = { id: string; name: string; avatar: string; avatar_url: string | null; color: string; preview: string; time: string; type: string; created_by: string | null; messages: Message[] };
 
 const tabs = [
@@ -101,6 +101,7 @@ function ChatApp({ session }: { session: any }) {
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [unreadReady, setUnreadReady] = useState(false);
   const activeIdRef = useRef(activeId);
+  const readMarkedRef = useRef<Set<string>>(new Set());
   const [query, setQuery] = useState("");
   const [peopleQuery, setPeopleQuery] = useState("");
   const [people, setPeople] = useState<any[]>([]);
@@ -162,6 +163,14 @@ function ChatApp({ session }: { session: any }) {
   const userId = session.user.id;
   const active = chats.find(c => c.id === activeId) ?? chats[0];
   useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
+  useEffect(() => {
+    if (!activeId) return;
+    const unread = chats.find(chat => chat.id === activeId)?.messages.filter(message => !message.mine && !message.recalled && !readMarkedRef.current.has(message.id)) ?? [];
+    if (!unread.length) return;
+    const ids = unread.map(message => message.id);
+    supabase.from("message_reads").upsert(ids.map(message_id => ({ message_id, user_id: userId })), { onConflict: "message_id,user_id", ignoreDuplicates: true })
+      .then(({ error }) => { if (!error) ids.forEach(id => readMarkedRef.current.add(id)); });
+  }, [activeId, chats, userId]);
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem("jianliao-unread-" + userId);
@@ -759,6 +768,12 @@ function ChatApp({ session }: { session: any }) {
       .select("id,conversation_id,sender_id,content,message_type,created_at,recalled_at")
       .in("conversation_id", ids).order("created_at", { ascending: true });
     if (messageError) { setChatError(messageError.message); setLoadingChats(false); return; }
+    const ownMessageIds = (rows ?? []).filter((row: any) => row.sender_id === userId).map((row: any) => row.id);
+    const { data: readRows } = ownMessageIds.length
+      ? await supabase.from("message_reads").select("message_id,user_id").in("message_id", ownMessageIds)
+      : { data: [] as any[] };
+    const readCountMap = new Map<string, number>();
+    (readRows ?? []).forEach((read: any) => readCountMap.set(read.message_id, (readCountMap.get(read.message_id) ?? 0) + 1));
     const imageUrls = new Map<string, string>();
     const attachmentRows = (rows ?? []).filter((row: any) =>
       (row.message_type === "image" || row.message_type === "voice" || row.message_type === "file") && row.content
@@ -787,6 +802,7 @@ function ChatApp({ session }: { session: any }) {
           fileName: m.message_type === "file" ? decodeURIComponent((m.content ?? "").split("/").pop()?.replace(/^file-[0-9a-f-]{36}-/, "") ?? "") : undefined,
           mine: m.sender_id === userId,
           recalled: Boolean(m.recalled_at),
+          readCount: readCountMap.get(m.id) ?? 0,
           time: new Date(m.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
         }))
       };
@@ -808,11 +824,15 @@ function ChatApp({ session }: { session: any }) {
         loadChats();
       })
       .subscribe();
+    const readChannel = supabase.channel("jianliao-message-reads-" + userId)
+      .on("postgres_changes", { event: "*", schema: "public", table: "message_reads" }, () => { loadChats(); })
+      .subscribe();
     const friendRequestChannel = supabase.channel("jianliao-friend-requests-" + userId)
       .on("postgres_changes", { event: "*", schema: "public", table: "friend_requests", filter: "recipient_id=eq." + userId }, () => { loadFriends(); })
       .subscribe();
     return () => {
       supabase.removeChannel(messageChannel);
+      supabase.removeChannel(readChannel);
       supabase.removeChannel(friendRequestChannel);
     };
   }, [userId]);
@@ -1303,7 +1323,7 @@ function ChatApp({ session }: { session: any }) {
                   : msg.type === "voice" && !msg.recalled ? <audio controls preload="none" src={msg.text} style={{maxWidth:"min(240px,65vw)"}}/>
                   : msg.type === "file" && !msg.recalled ? <a href={msg.text} download style={{color:"inherit",textDecoration:"underline",display:"block",maxWidth:"min(240px,65vw)",overflowWrap:"anywhere"}}>📎 {msg.fileName || "下载文件"}</a>
                   : msg.text}
-                </div><time>{msg.time}{selectionMode ? (selected ? " · 已选择" : " · 点击选择") : msg.mine && !msg.recalled ? " · 点击消息可撤回" : ""}</time>{!selectionMode && !msg.recalled && msg.type === "text" && <button type="button" onClick={event => { event.stopPropagation(); copyMessageText(msg); }} style={{marginLeft:8,border:0,background:"transparent",color:copiedMessageId === msg.id ? "#07a45b" : "#87918b",fontSize:11,padding:"2px 4px"}}>{copiedMessageId === msg.id ? "已复制" : "复制"}</button>}</div>
+                </div><time>{msg.time}{msg.mine && !msg.recalled && (msg.readCount ?? 0) > 0 ? (active.type === "group" ? " · 已读 " + msg.readCount : " · 已读") : msg.mine && !msg.recalled ? " · 未读" : ""}{selectionMode ? (selected ? " · 已选择" : " · 点击选择") : msg.mine && !msg.recalled ? " · 点击消息可撤回" : ""}</time>{!selectionMode && !msg.recalled && msg.type === "text" && <button type="button" onClick={event => { event.stopPropagation(); copyMessageText(msg); }} style={{marginLeft:8,border:0,background:"transparent",color:copiedMessageId === msg.id ? "#07a45b" : "#87918b",fontSize:11,padding:"2px 4px"}}>{copiedMessageId === msg.id ? "已复制" : "复制"}</button>}</div>
                 {msg.mine && <div className="avatar small self">我</div>}
               </div>;
             })}
