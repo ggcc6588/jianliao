@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Users, Compass, UserRound, Plus, Search, Phone, Video, Paperclip, Smile, Mic, ArrowLeft, MoreHorizontal, Send, Image as ImageIcon, Bell, Shield, ChevronRight, LogOut } from "lucide-react";
 import { supabase } from "../lib/supabase";
 
@@ -111,6 +111,9 @@ function ChatApp({ session }: { session: any }) {
   const [myProfile, setMyProfile] = useState<any>(null);
   const [posts, setPosts] = useState<any[]>([]);
   const [postsLoading, setPostsLoading] = useState(false);
+  const [postFiles, setPostFiles] = useState<File[]>([]);
+  const [postBusy, setPostBusy] = useState(false);
+  const postFileInput = useRef<HTMLInputElement>(null);
   const userId = session.user.id;
   const active = chats.find(c => c.id === activeId) ?? chats[0];
   const visibleChats = useMemo(() => chats.filter(c => c.name.toLowerCase().includes(query.toLowerCase())), [chats, query]);
@@ -143,25 +146,75 @@ function ChatApp({ session }: { session: any }) {
     const { data, error } = await supabase.from("posts")
       .select("id,user_id,content,visibility,created_at").order("created_at", { ascending: false }).limit(50);
     if (error) { setChatError(error.message); setPostsLoading(false); return; }
+    const postIds = (data ?? []).map((p: any) => p.id);
+    const { data: imageRows } = postIds.length
+      ? await supabase.from("post_images").select("id,post_id,image_url").in("post_id", postIds)
+      : { data: [] as any[] };
+    const imageMap = new Map<string, any[]>();
+    (imageRows ?? []).forEach((row: any) => imageMap.set(row.post_id, [...(imageMap.get(row.post_id) ?? []), row]));
     const ids = [...new Set((data ?? []).map((p: any) => p.user_id))];
     const { data: profiles } = ids.length
       ? await supabase.from("profiles").select("id,display_name,avatar_url").in("id", ids)
       : { data: [] as any[] };
     const profileMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
-    setPosts((data ?? []).map((p: any) => ({ ...p, author: profileMap.get(p.user_id) })));
+    setPosts((data ?? []).map((p: any) => ({ ...p, author: profileMap.get(p.user_id), images: imageMap.get(p.id) ?? [] })));
     setPostsLoading(false);
   }
 
   async function createPost() {
-    const body = window.prompt("写下你想分享的内容", "");
+    const body = window.prompt("写下你想分享的内容（纯图片动态可留空）", "");
     if (body === null) return;
-    if (!body.trim()) { setChatError("动态内容不能为空。"); return; }
-    const { error } = await supabase.from("posts").insert({
+    if (!body.trim() && postFiles.length === 0) { setChatError("请写点内容或至少选择一张图片。"); return; }
+    setPostBusy(true);
+    const { data: post, error } = await supabase.from("posts").insert({
       user_id: userId, content: body.trim(), visibility: "public"
-    });
-    if (error) { setChatError(error.message); return; }
+    }).select("id").single();
+    if (error || !post) { setChatError(error?.message ?? "发布动态失败。"); setPostBusy(false); return; }
+    const imageRecords: any[] = [];
+    for (const file of postFiles) {
+      const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
+      const path = userId + "/" + post.id + "/" + crypto.randomUUID() + "." + extension;
+      const { error: uploadError } = await supabase.storage.from("post-images").upload(path, file, {
+        contentType: file.type, upsert: false
+      });
+      if (uploadError) {
+        setChatError("文字动态已发布，但图片上传失败：" + uploadError.message);
+        setPostBusy(false);
+        setPostFiles([]);
+        await loadPosts();
+        return;
+      }
+      const { data: publicUrl } = supabase.storage.from("post-images").getPublicUrl(path);
+      imageRecords.push({ post_id: post.id, user_id: userId, image_url: publicUrl.publicUrl });
+    }
+    if (imageRecords.length) {
+      const { error: imageError } = await supabase.from("post_images").insert(imageRecords);
+      if (imageError) {
+        setChatError("动态已发布，但图片记录保存失败：" + imageError.message);
+        setPostBusy(false);
+        setPostFiles([]);
+        await loadPosts();
+        return;
+      }
+    }
+    setPostFiles([]);
+    setPostBusy(false);
     await loadPosts();
     setChatError("动态发布成功。");
+  }
+
+  function choosePostFiles(files: FileList | null) {
+    if (!files) return;
+    const picked = Array.from(files);
+    if (picked.length > 9) { setChatError("一条动态最多选择 9 张图片。"); return; }
+    if (picked.some(file => !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type))) {
+      setChatError("图片只支持 JPG、PNG、WEBP 或 GIF 格式。"); return;
+    }
+    if (picked.some(file => file.size > 5 * 1024 * 1024)) {
+      setChatError("每张图片不能超过 5MB。"); return;
+    }
+    setPostFiles(picked);
+    setChatError("");
   }
 
   useEffect(() => {
@@ -476,8 +529,19 @@ function ChatApp({ session }: { session: any }) {
         {tab === "discover" && <section className="simple-list" style={{overflowY:"auto",paddingBottom:24}}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"12px 16px"}}>
             <strong style={{fontSize:18}}>朋友圈</strong>
-            <button onClick={createPost} style={{border:0,borderRadius:18,background:"#16a36a",color:"#fff",padding:"9px 16px",fontWeight:600}}>＋ 发布动态</button>
+            <div style={{display:"flex",gap:8}}>
+              <button onClick={() => postFileInput.current?.click()} disabled={postBusy} style={{border:0,borderRadius:18,background:"#eef7f1",color:"#16834f",padding:"9px 13px",fontWeight:600}}>＋ 图片</button>
+              <button onClick={createPost} disabled={postBusy} style={{border:0,borderRadius:18,background:"#16a36a",color:"#fff",padding:"9px 16px",fontWeight:600}}>{postBusy ? "发布中…" : "发布动态"}</button>
+            </div>
+            <input ref={postFileInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden onChange={e => choosePostFiles(e.target.files)} />
           </div>
+          {postFiles.length > 0 && <div style={{padding:"0 16px 12px"}}>
+            <div style={{fontSize:13,color:"#68736d",marginBottom:8}}>已选 {postFiles.length} 张图片（每张不超过 5MB）</div>
+            <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+              {postFiles.map((file,index)=><img key={index} src={URL.createObjectURL(file)} alt="待发布图片" style={{width:76,height:76,objectFit:"cover",borderRadius:10}} />)}
+              <button onClick={()=>setPostFiles([])} style={{border:0,background:"#f3f4f5",borderRadius:10,padding:"8px 12px"}}>清除图片</button>
+            </div>
+          </div>}
           {postsLoading && <div className="empty">正在加载动态…</div>}
           {!postsLoading && posts.length===0 && <div className="empty">还没有动态，来发布第一条吧。</div>}
           {posts.map(post=><article key={post.id} style={{padding:"16px",borderBottom:"1px solid #eef0f2"}}>
@@ -485,8 +549,11 @@ function ChatApp({ session }: { session: any }) {
               <div className="mini-avatar">{(post.author?.display_name || "简").slice(0,1)}</div>
               <div><strong>{post.author?.display_name || "简聊用户"}</strong><div style={{fontSize:12,color:"#999"}}>简聊动态</div></div>
             </div>
-            <p style={{margin:"0 0 12px",lineHeight:1.7,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{post.content}</p>
-            <div style={{fontSize:12,color:"#9aa0a6"}}>动态 #{post.id}</div>
+            {post.content && <p style={{margin:"0 0 12px",lineHeight:1.7,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{post.content}</p>}
+            {post.images?.length > 0 && <div style={{display:"grid",gridTemplateColumns:post.images.length===1?"minmax(0,1fr)":"repeat(3,minmax(0,1fr))",gap:5,marginBottom:12,maxWidth:post.images.length===1?360:420}}>
+              {post.images.map((image: any)=><img key={image.id} src={image.image_url} alt="动态图片" loading="lazy" style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:8}} />)}
+            </div>}
+            <div style={{fontSize:12,color:"#9aa0a6"}}>动态 · {new Date(post.created_at).toLocaleString()}</div>
           </article>)}
         </section>}
         {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p>{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button><Bell/>　消息通知 <ChevronRight/></button><button><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
