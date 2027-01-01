@@ -116,6 +116,10 @@ function ChatApp({ session }: { session: any }) {
   const [followList, setFollowList] = useState<any[]>([]);
   const [followListBusy, setFollowListBusy] = useState(false);
   const [draft, setDraft] = useState("");
+  useEffect(() => {
+    if (!activeId) { setDraft(""); return; }
+    try { setDraft(window.localStorage.getItem("jianliao-draft-" + userId + "-" + activeId) ?? ""); } catch { setDraft(""); }
+  }, [activeId, userId]);
   const [typingText, setTypingText] = useState("");
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -957,6 +961,13 @@ function ChatApp({ session }: { session: any }) {
 
   function handleDraftChange(value: string) {
     setDraft(value);
+    if (activeId) {
+      try {
+        const key = "jianliao-draft-" + userId + "-" + activeId;
+        if (value) window.localStorage.setItem(key, value);
+        else window.localStorage.removeItem(key);
+      } catch {}
+    }
     if (value.trim()) announceTyping();
   }
 
@@ -964,10 +975,16 @@ function ChatApp({ session }: { session: any }) {
     const value = draft.trim();
     if (!value || !active) return;
     setDraft("");
+    try { window.localStorage.removeItem("jianliao-draft-" + userId + "-" + active.id); } catch {}
     const { error } = await supabase.from("messages").insert({
       conversation_id: active.id, sender_id: userId, message_type: "text", content: value
     });
-    if (error) { setDraft(value); setChatError(error.message); return; }
+    if (error) {
+      setDraft(value);
+      try { window.localStorage.setItem("jianliao-draft-" + userId + "-" + active.id, value); } catch {}
+      setChatError(error.message);
+      return;
+    }
     await loadChats();
   }
 
