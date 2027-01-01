@@ -21,7 +21,7 @@ Deno.serve(async (req) => {
     const message = body.record ?? body;
     const messageId = message.id;
     const conversationId = message.conversation_id;
-    const senderId = message.user_id;
+    const senderId = message.sender_id;
     if (!messageId || !conversationId || !senderId) {
       return Response.json({ error: "Missing message fields" }, { status: 400, headers: corsHeaders });
     }
