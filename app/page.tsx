@@ -98,6 +98,9 @@ function ChatApp({ session }: { session: any }) {
   const [tab, setTab] = useState("chat");
   const [chats, setChats] = useState<Chat[]>([]);
   const [activeId, setActiveId] = useState("");
+  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+  const [unreadReady, setUnreadReady] = useState(false);
+  const activeIdRef = useRef(activeId);
   const [query, setQuery] = useState("");
   const [peopleQuery, setPeopleQuery] = useState("");
   const [people, setPeople] = useState<any[]>([]);
@@ -158,6 +161,19 @@ function ChatApp({ session }: { session: any }) {
   const postFileInput = useRef<HTMLInputElement>(null);
   const userId = session.user.id;
   const active = chats.find(c => c.id === activeId) ?? chats[0];
+  useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("jianliao-unread-" + userId);
+      if (saved) setUnreadCounts(JSON.parse(saved));
+    } catch {}
+    setUnreadReady(true);
+  }, [userId]);
+  useEffect(() => {
+    if (unreadReady) {
+      try { window.localStorage.setItem("jianliao-unread-" + userId, JSON.stringify(unreadCounts)); } catch {}
+    }
+  }, [unreadCounts, unreadReady, userId]);
   useEffect(() => {
     if (!searchJumpId || !active || active.id !== activeId) return;
     const timer = window.setTimeout(() => {
@@ -784,7 +800,13 @@ function ChatApp({ session }: { session: any }) {
     loadChats();
     loadFriends();
     const messageChannel = supabase.channel("jianliao-messages-" + userId)
-      .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, () => { loadChats(); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, (payload: any) => {
+        const message = payload.new;
+        if (payload.eventType === "INSERT" && message?.sender_id !== userId && message?.conversation_id && message.conversation_id !== activeIdRef.current) {
+          setUnreadCounts(current => ({ ...current, [message.conversation_id]: (current[message.conversation_id] ?? 0) + 1 }));
+        }
+        loadChats();
+      })
       .subscribe();
     const friendRequestChannel = supabase.channel("jianliao-friend-requests-" + userId)
       .on("postgres_changes", { event: "*", schema: "public", table: "friend_requests", filter: "recipient_id=eq." + userId }, () => { loadFriends(); })
@@ -1211,9 +1233,9 @@ function ChatApp({ session }: { session: any }) {
           <label className="search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索好友或聊天内容"/></label>
           <div className="chat-list">
             {loadingChats && <div className="empty">正在加载真实聊天…</div>}
-            {!loadingChats && visibleChats.map(chat => <button key={chat.id} className={`chat-row ${activeId === chat.id ? "selected" : ""}`} onClick={() => { const keyword = query.trim().toLowerCase(); const match = keyword ? chat.messages.find(message => !message.recalled && message.text.toLowerCase().includes(keyword)) : null; setSearchJumpId(match?.id ?? null); setActiveId(chat.id); setMobileConversation(true); }}>
+            {!loadingChats && visibleChats.map(chat => <button key={chat.id} className={`chat-row ${activeId === chat.id ? "selected" : ""}`} onClick={() => { const keyword = query.trim().toLowerCase(); const match = keyword ? chat.messages.find(message => !message.recalled && message.text.toLowerCase().includes(keyword)) : null; setSearchJumpId(match?.id ?? null); setActiveId(chat.id); setUnreadCounts(current => ({ ...current, [chat.id]: 0 })); setMobileConversation(true); }}>
               <div className="avatar" style={{ background: chat.color }}>{chat.avatar_url ? <img src={chat.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : chat.avatar}</div>
-              <div className="chat-meta"><div className="chat-top"><strong>{chat.name}</strong><time>{chat.time}</time></div><div className="chat-bottom"><span>{query.trim() && !chat.name.toLowerCase().includes(query.trim().toLowerCase()) ? `匹配到 ${chat.messages.filter(message => !message.recalled && message.text.toLowerCase().includes(query.trim().toLowerCase())).length} 条聊天记录` : chat.preview}</span></div></div>
+              <div className="chat-meta"><div className="chat-top"><strong>{chat.name}</strong><span style={{display:"flex",alignItems:"center",gap:8}}>{(unreadCounts[chat.id] ?? 0) > 0 && <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:10,background:"#e5484d",color:"#fff",fontSize:11,lineHeight:"18px",textAlign:"center"}}>{(unreadCounts[chat.id] ?? 0) > 99 ? "99+" : unreadCounts[chat.id]}</span>}<time>{chat.time}</time></span></div><div className="chat-bottom"><span>{query.trim() && !chat.name.toLowerCase().includes(query.trim().toLowerCase()) ? `匹配到 ${chat.messages.filter(message => !message.recalled && message.text.toLowerCase().includes(query.trim().toLowerCase())).length} 条聊天记录` : chat.preview}</span></div></div>
             </button>)}
             {!loadingChats && visibleChats.length === 0 && <div className="empty">还没有聊天，点右上角 + 输入好友昵称开始聊天</div>}
           </div>
