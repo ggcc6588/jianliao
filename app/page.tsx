@@ -110,6 +110,8 @@ function ChatApp({ session }: { session: any }) {
   const [followList, setFollowList] = useState<any[]>([]);
   const [followListBusy, setFollowListBusy] = useState(false);
   const [draft, setDraft] = useState("");
+  const [typingText, setTypingText] = useState("");
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [imageBusy, setImageBusy] = useState(false);
   const [fileBusy, setFileBusy] = useState(false);
@@ -400,7 +402,11 @@ function ChatApp({ session }: { session: any }) {
     callChannelReadyRef.current = false;
     channel.on("broadcast", { event: "signal" }, async ({ payload }: any) => {
       try {
-        if (payload?.type === "group-invite" && payload.from !== userId && callStatus === "idle") {
+        if (payload?.type === "typing" && payload.from !== userId) {
+          setTypingText((active?.type === "group" ? (payload.nickname || "群成员") : "对方") + "正在输入…");
+          if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+          typingTimerRef.current = setTimeout(() => setTypingText(""), 1800);
+        } else if (payload?.type === "group-invite" && payload.from !== userId && callStatus === "idle") {
           incomingOfferRef.current = payload;
           setCallMode(payload.mode === "video" ? "video" : "audio");
           setCallStatus("incoming");
@@ -807,6 +813,16 @@ function ChatApp({ session }: { session: any }) {
     if (error) { setChatError(error.message); return; }
     await loadChats();
     setChatError("消息已撤回。");
+  }
+
+  function announceTyping() {
+    if (!active) return;
+    broadcastCallSignal({ type: "typing", from: userId, nickname: myProfile?.display_name || myProfile?.nickname || "好友" }).catch(() => {});
+  }
+
+  function handleDraftChange(value: string) {
+    setDraft(value);
+    if (value.trim()) announceTyping();
   }
 
   async function sendMessage() {
@@ -1230,10 +1246,11 @@ function ChatApp({ session }: { session: any }) {
               </div>;
             })}
           </div>
+          {typingText && <div style={{padding:"3px 16px 8px",fontSize:12,color:"#8b929b",background:"#fff"}}>{typingText}</div>}
           {selectionMode && <div style={{background:"#fff",borderTop:"1px solid #eceef0",padding:"9px 16px",display:"flex",alignItems:"center",justifyContent:"space-between"}}><span style={{fontSize:13,color:"#667085"}}>已选择 {selectedMessageIds.length} 条</span><button onClick={forwardSelectedMessages} disabled={!selectedMessageIds.length} style={{border:0,borderRadius:8,background:selectedMessageIds.length?"#07c160":"#d9e6de",color:"#fff",padding:"9px 15px"}}>合并转发</button></div>}<footer className="composer" style={{position:"relative"}}>
             {emojiOpen && <div style={{position:"absolute",right:58,bottom:"calc(100% + 8px)",zIndex:20,width:"min(300px,82vw)",background:"#fff",border:"1px solid #e8eaec",borderRadius:14,boxShadow:"0 8px 28px #00000018",padding:10,display:"grid",gridTemplateColumns:"repeat(8,1fr)",gap:4}}>{["😀","😃","😄","😁","😆","😅","😂","🤣","🥹","😊","😍","🥰","😘","😗","😚","😋","😛","😜","🤪","🤔","🤗","🤭","😎","🥳","😭","😢","😤","😡","👍","👎","👏","🙏","❤️","💕","💔","💯","🎉","🔥","🌹","☀️","🌙","🍀","🐱","🐶","🌈","✨","💐","🤝"].map((emoji,index)=><button key={index} type="button" onClick={()=>{setDraft(value=>value+emoji);setEmojiOpen(false);}} style={{border:0,background:"transparent",fontSize:23,padding:"5px 0",borderRadius:7}}>{emoji}</button>)}</div>}
             <button title={recording ? "结束录音并发送" : "录制语音消息"} onClick={recording ? stopVoiceRecording : startVoiceRecording} disabled={voiceBusy || imageBusy || fileBusy} style={recording ? {color:"#e5484d"} : undefined}><Mic/></button>
-            <input value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")sendMessage();}} placeholder="发送消息…"/>
+            <input value={draft} onChange={e=>handleDraftChange(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")sendMessage();}} placeholder="发送消息…"/>
             <button title="表情" onClick={()=>setEmojiOpen(open=>!open)} aria-expanded={emojiOpen}><Smile/></button><button title="发送图片" onClick={() => chatImageInput.current?.click()} disabled={imageBusy}><ImageIcon/></button><input ref={chatImageInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={e => { const file = e.target.files?.[0]; if (file) sendChatImage(file); e.currentTarget.value = ""; }}/><button title="发送文件" onClick={() => chatFileInput.current?.click()} disabled={fileBusy || imageBusy}><Paperclip/></button><input ref={chatFileInput} type="file" hidden onChange={e => { const file = e.target.files?.[0]; if (file) sendChatFile(file); e.currentTarget.value = ""; }}/>
             <button className="send-button" onClick={sendMessage} disabled={!draft.trim()}><Send size={18}/></button>
           </footer>
