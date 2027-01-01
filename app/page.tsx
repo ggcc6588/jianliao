@@ -897,7 +897,7 @@ function ChatApp({ session }: { session: any }) {
     if (!file || !active) return;
     if (file.size > 20 * 1024 * 1024) { setChatError("文件不能超过 20MB。"); return; }
     setFileBusy(true); setChatError("");
-    const safeName = encodeURIComponent(file.name).slice(0, 180) || "attachment";
+    const safeName = encodeURIComponent(file.name.slice(0, 60)) || "attachment";
     const path = userId + "/chat/file-" + crypto.randomUUID() + "-" + safeName;
     const { error: uploadError } = await supabase.storage.from("post-images").upload(path, file, {
       contentType: file.type || "application/octet-stream", upsert: false
