@@ -19,4 +19,4 @@ jobs:
       - name: Deploy nickname auth
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: supabase functions deploy nickname-auth --project-ref yxyayazckzuweejqyqld --no-verify-jwt
+        run: supabase functions deploy nickname-auth --project-ref yxyayazckzuweejqyqld --no-verify-jwt --yes
