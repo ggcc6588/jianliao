@@ -460,7 +460,12 @@ function ChatApp({ session }: { session: any }) {
           }
         } else if (payload?.type === "group-answer" && payload.to === userId) {
           const pc = groupPeersRef.current.get(payload.from);
-          if (pc) await pc.setRemoteDescription(new RTCSessionDescription(payload.answer));
+          if (pc) {
+            await pc.setRemoteDescription(new RTCSessionDescription(payload.answer));
+            const queuedCandidates = groupPendingIceRef.current.get(payload.from) ?? [];
+            groupPendingIceRef.current.delete(payload.from);
+            for (const candidate of queuedCandidates) await pc.addIceCandidate(new RTCIceCandidate(candidate));
+          }
         } else if (payload?.type === "group-candidate" && payload.to === userId && payload.candidate) {
           const pc = groupPeersRef.current.get(payload.from);
           if (pc && pc.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
