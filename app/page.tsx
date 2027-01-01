@@ -272,6 +272,9 @@ function ChatApp({ session }: { session: any }) {
         setCallStatus("active");
         setCallError("");
       }
+      if (pc.connectionState === "disconnected") {
+        setCallError("群通话中有成员网络暂时中断，正在尝试恢复连接。");
+      }
       if (pc.connectionState === "failed" || pc.connectionState === "closed") {
         if (groupPeersRef.current.get(remoteId) === pc) groupPeersRef.current.delete(remoteId);
         groupPendingIceRef.current.delete(remoteId);
