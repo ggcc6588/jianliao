@@ -243,8 +243,20 @@ function ChatApp({ session }: { session: any }) {
     const visibility = visibilityMap[privacyChoice.trim()];
     if (!visibility) { setChatError("请输入 1、2、3 或 4。"); return; }
     setPostBusy(true);
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+    if (authError || !authData.user) {
+      setChatError("登录身份验证失败，请退出后重新登录。");
+      setPostBusy(false);
+      return;
+    }
+    const verifiedUserId = authData.user.id;
+    if (verifiedUserId !== userId) {
+      setChatError("登录身份已更新，请刷新页面后再发布。");
+      setPostBusy(false);
+      return;
+    }
     const { data: post, error } = await supabase.from("posts").insert({
-      user_id: userId, content: body.trim(), visibility
+      user_id: verifiedUserId, content: body.trim(), visibility
     }).select("id").single();
     if (error || !post) { setChatError(error?.message ?? "发布动态失败。"); setPostBusy(false); return; }
     const imageRecords: any[] = [];
