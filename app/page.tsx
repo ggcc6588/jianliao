@@ -116,10 +116,6 @@ function ChatApp({ session }: { session: any }) {
   const [followList, setFollowList] = useState<any[]>([]);
   const [followListBusy, setFollowListBusy] = useState(false);
   const [draft, setDraft] = useState("");
-  useEffect(() => {
-    if (!activeId) { setDraft(""); return; }
-    try { setDraft(window.localStorage.getItem("jianliao-draft-" + userId + "-" + activeId) ?? ""); } catch { setDraft(""); }
-  }, [activeId, userId]);
   const [typingText, setTypingText] = useState("");
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -167,6 +163,10 @@ function ChatApp({ session }: { session: any }) {
   const [postBusy, setPostBusy] = useState(false);
   const postFileInput = useRef<HTMLInputElement>(null);
   const userId = session.user.id;
+  useEffect(() => {
+    if (!activeId) { setDraft(""); return; }
+    try { setDraft(window.localStorage.getItem("jianliao-draft-" + userId + "-" + activeId) ?? ""); } catch { setDraft(""); }
+  }, [activeId, userId]);
   const active = chats.find(c => c.id === activeId) ?? chats[0];
   useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
   useEffect(() => {
