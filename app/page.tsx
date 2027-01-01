@@ -1499,7 +1499,7 @@ function ChatApp({ session }: { session: any }) {
             <input value={draft} onChange={e=>handleDraftChange(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")sendMessage();}} placeholder="发送消息…"/>
             <button title="表情" onClick={()=>setEmojiOpen(open=>!open)} aria-expanded={emojiOpen}><Smile/></button><button title="发送图片" onClick={() => chatImageInput.current?.click()} disabled={imageBusy}><ImageIcon/></button><input ref={chatImageInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={e => { const file = e.target.files?.[0]; if (file) sendChatImage(file); e.currentTarget.value = ""; }}/><button title="发送文件" onClick={() => chatFileInput.current?.click()} disabled={fileBusy || imageBusy}><Paperclip/></button><input ref={chatFileInput} type="file" hidden onChange={e => { const file = e.target.files?.[0]; if (file) sendChatFile(file); e.currentTarget.value = ""; }}/>
             <button className="send-button" onClick={sendMessage} disabled={!draft.trim()}><Send size={18}/></button>
-          </footer>
+          </footer></>
         </> : <div className="placeholder"><div className="avatar big">简</div><h2>{loadingChats ? "正在加载聊天" : "还没有聊天"}</h2><p>点击左上方的 +，输入好友昵称即可发起聊天。</p><button className="auth-submit" onClick={createChat}>发起新聊天</button></div> : <div className="placeholder"><div className="avatar big">简</div><h2>{tabs.find(t=>t.key===tab)?.label}</h2><p>这里将继续完善。</p></div>}
         {chatError && <div className="auth-error" role="alert">{chatError}</div>}
       </section>
