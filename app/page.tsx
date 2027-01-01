@@ -112,6 +112,9 @@ function ChatApp({ session }: { session: any }) {
   const [draft, setDraft] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
   const [fileBusy, setFileBusy] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
+
   const [recording, setRecording] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const mediaRecorder = useRef<MediaRecorder | null>(null);
@@ -380,10 +383,10 @@ function ChatApp({ session }: { session: any }) {
       const color = "#dce8f5";
       return {
         id: conv.id, name, avatar: (name || "简").slice(0, 1), avatar_url: conv.avatar_url ?? null, color, type: conv.type, created_by: conv.created_by ?? null,
-        preview: last ? (last.recalled_at ? "消息已撤回" : last.message_type === "image" ? "[图片]" : last.message_type === "voice" ? "[语音]" : last.message_type === "file" ? "[文件]" : last.content || "新消息") : "开始聊天吧",
+        preview: last ? (last.recalled_at ? "消息已撤回" : last.message_type === "image" ? "[图片]" : last.message_type === "voice" ? "[语音]" : last.message_type === "file" ? "[文件]" : last.message_type === "forward" ? "[聊天记录]" : last.content || "新消息") : "开始聊天吧",
         time: last ? new Date(last.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : "",
         messages: msgs.map((m: any) => ({
-          id: m.id, text: m.recalled_at ? "消息已撤回" : ((m.message_type === "image" || m.message_type === "voice" || m.message_type === "file") ? (imageUrls.get(m.id) ?? "") : (m.content ?? "")),
+          id: m.id, text: m.recalled_at ? "消息已撤回" : ((m.message_type === "image" || m.message_type === "voice" || m.message_type === "file" || m.message_type === "forward") ? (imageUrls.get(m.id) ?? m.content ?? "") : (m.content ?? "")),
           type: m.message_type ?? "text",
           fileName: m.message_type === "file" ? (m.content ?? "").split("/").pop()?.replace(/^file-[0-9a-f-]{36}-/, "") : undefined,
           mine: m.sender_id === userId,
@@ -411,6 +414,55 @@ function ChatApp({ session }: { session: any }) {
       supabase.removeChannel(friendRequestChannel);
     };
   }, [userId]);
+
+  function toggleMessageSelection(messageId: string) {
+    setSelectedMessageIds(current => current.includes(messageId)
+      ? current.filter(id => id !== messageId)
+      : [...current, messageId]);
+  }
+
+  async function forwardSelectedMessages() {
+    if (!active || selectedMessageIds.length === 0) return;
+    const targets = chats.filter(chat => chat.id !== active.id);
+    if (!targets.length) { setChatError("还没有其他聊天可以转发。"); return; }
+    const choices = targets.map((chat, index) => (index + 1) + ". " + chat.name).join("\n");
+    const answer = window.prompt("选择转发到哪个聊天？输入序号：\n" + choices);
+    if (!answer) return;
+    const target = targets[Number(answer) - 1];
+    if (!target) { setChatError("序号无效，请重新选择。"); return; }
+    const selected = active.messages.filter(message => selectedMessageIds.includes(message.id));
+    const payload = {
+      title: "聊天记录",
+      items: selected.map(message => ({
+        sender: message.mine ? "我" : active.name,
+        type: message.type,
+        text: message.recalled ? "消息已撤回" :
+          message.type === "image" ? "[图片]" :
+          message.type === "voice" ? "[语音]" :
+          message.type === "file" ? "[文件] " + (message.fileName || "") :
+          message.text,
+        time: message.time
+      }))
+    };
+    const { error } = await supabase.from("messages").insert({
+      conversation_id: target.id,
+      sender_id: userId,
+      message_type: "forward",
+      content: JSON.stringify(payload)
+    });
+    if (error) { setChatError("转发失败：" + error.message); return; }
+    setSelectionMode(false);
+    setSelectedMessageIds([]);
+    await loadChats();
+    setChatError("已合并转发到 " + target.name);
+  }
+
+  function readForwardPayload(raw: string) {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && Array.isArray(parsed.items) ? parsed : null;
+    } catch { return null; }
+  }
 
   async function recallMessage(messageId: string) {
     const message = active?.messages.find(m => m.id === messageId);
@@ -823,17 +875,27 @@ function ChatApp({ session }: { session: any }) {
           <header className="conversation-header">
             <button className="back-button" onClick={()=>setMobileConversation(false)}><ArrowLeft size={20}/></button>
             <div><strong>{active.name}</strong><small>实时消息</small></div>
-            <div className="header-actions">{active.type === "group" && <button title="群成员管理" onClick={manageGroup}><Users size={19}/></button>}<button title="语音通话"><Phone size={19}/></button><button title="视频通话"><Video size={19}/></button><button title="群聊设置" onClick={editGroup}><MoreHorizontal size={21}/></button></div>
+            <div className="header-actions"><button title={selectionMode ? "取消选择" : "选择消息"} onClick={() => { setSelectionMode(!selectionMode); setSelectedMessageIds([]); }}>{selectionMode ? "取消" : "选择"}</button>{active.type === "group" && <button title="群成员管理" onClick={manageGroup}><Users size={19}/></button>}<button title="语音通话"><Phone size={19}/></button><button title="视频通话"><Video size={19}/></button><button title="群聊设置" onClick={editGroup}><MoreHorizontal size={21}/></button></div>
           </header>
           <div className="message-area">
             <div className="date-pill">聊天记录</div>
-            {active.messages.map(msg=><div key={msg.id} className={`message-line ${msg.mine?"mine":""}`}>
-              {!msg.mine && <div className="avatar small" style={{background:active.color}}>{active.avatar_url ? <img src={active.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : active.avatar}</div>}
-              <div className="message-content"><div className="bubble" onClick={() => msg.mine && !msg.recalled && recallMessage(msg.id)} title={msg.mine && !msg.recalled ? "点击撤回这条消息" : undefined} style={msg.mine && !msg.recalled ? {cursor:"pointer"} : undefined}>{msg.type === "image" && !msg.recalled ? <img src={msg.text} alt="聊天图片" style={{display:"block",maxWidth:"min(220px,60vw)",maxHeight:260,objectFit:"contain",borderRadius:8}}/> : msg.type === "voice" && !msg.recalled ? <audio controls preload="none" src={msg.text} style={{maxWidth:"min(240px,65vw)"}}/> : msg.type === "file" && !msg.recalled ? <a href={msg.text} download style={{color:"inherit",textDecoration:"underline",display:"block",maxWidth:"min(240px,65vw)",overflowWrap:"anywhere"}}>📎 {msg.fileName || "下载文件"}</a> : msg.text}</div><time>{msg.time}{msg.mine && !msg.recalled ? " · 点击消息可撤回" : ""}</time></div>
-              {msg.mine && <div className="avatar small self">我</div>}
-            </div>)}
+            {active.messages.map(msg=>{
+              const forward = msg.type === "forward" && !msg.recalled ? readForwardPayload(msg.text) : null;
+              const selected = selectedMessageIds.includes(msg.id);
+              return <div key={msg.id} className={`message-line ${msg.mine?"mine":""}`} onClick={selectionMode ? () => toggleMessageSelection(msg.id) : undefined} style={selectionMode ? {cursor:"pointer",outline:selected?"2px solid #07c160":"none",borderRadius:10,padding:3} : undefined}>
+                {!msg.mine && <div className="avatar small" style={{background:active.color}}>{active.avatar_url ? <img src={active.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : active.avatar}</div>}
+                <div className="message-content"><div className="bubble" onClick={!selectionMode && msg.mine && !msg.recalled ? () => recallMessage(msg.id) : undefined} title={!selectionMode && msg.mine && !msg.recalled ? "点击撤回这条消息" : undefined} style={!selectionMode && msg.mine && !msg.recalled ? {cursor:"pointer"} : undefined}>
+                  {forward ? <div style={{minWidth:190,maxWidth:"min(260px,65vw)"}}><strong style={{fontSize:14}}>聊天记录</strong><div style={{fontSize:12,color:"#65716a",marginTop:7,lineHeight:1.6}}>{forward.items.slice(0,4).map((item:any,index:number)=><div key={index} style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{item.sender}：{item.text}</div>)}</div><div style={{borderTop:"1px solid #00000012",marginTop:8,paddingTop:7,fontSize:11,color:"#7b8580"}}>共 {forward.items.length} 条聊天记录</div></div>
+                  : msg.type === "image" && !msg.recalled ? <img src={msg.text} alt="聊天图片" style={{display:"block",maxWidth:"min(220px,60vw)",maxHeight:260,objectFit:"contain",borderRadius:8}}/>
+                  : msg.type === "voice" && !msg.recalled ? <audio controls preload="none" src={msg.text} style={{maxWidth:"min(240px,65vw)"}}/>
+                  : msg.type === "file" && !msg.recalled ? <a href={msg.text} download style={{color:"inherit",textDecoration:"underline",display:"block",maxWidth:"min(240px,65vw)",overflowWrap:"anywhere"}}>📎 {msg.fileName || "下载文件"}</a>
+                  : msg.text}
+                </div><time>{msg.time}{selectionMode ? (selected ? " · 已选择" : " · 点击选择") : msg.mine && !msg.recalled ? " · 点击消息可撤回" : ""}</time></div>
+                {msg.mine && <div className="avatar small self">我</div>}
+              </div>;
+            })}
           </div>
-          <footer className="composer">
+          {selectionMode && <div style={{background:"#fff",borderTop:"1px solid #eceef0",padding:"9px 16px",display:"flex",alignItems:"center",justifyContent:"space-between"}}><span style={{fontSize:13,color:"#667085"}}>已选择 {selectedMessageIds.length} 条</span><button onClick={forwardSelectedMessages} disabled={!selectedMessageIds.length} style={{border:0,borderRadius:8,background:selectedMessageIds.length?"#07c160":"#d9e6de",color:"#fff",padding:"9px 15px"}}>合并转发</button></div>}<footer className="composer">
             <button title={recording ? "结束录音并发送" : "录制语音消息"} onClick={recording ? stopVoiceRecording : startVoiceRecording} disabled={voiceBusy || imageBusy || fileBusy} style={recording ? {color:"#e5484d"} : undefined}><Mic/></button>
             <input value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")sendMessage();}} placeholder="发送消息…"/>
             <button title="表情"><Smile/></button><button title="发送图片" onClick={() => chatImageInput.current?.click()} disabled={imageBusy}><ImageIcon/></button><input ref={chatImageInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={e => { const file = e.target.files?.[0]; if (file) sendChatImage(file); e.currentTarget.value = ""; }}/><button title="发送文件" onClick={() => chatFileInput.current?.click()} disabled={fileBusy || imageBusy}><Paperclip/></button><input ref={chatFileInput} type="file" hidden onChange={e => { const file = e.target.files?.[0]; if (file) sendChatFile(file); e.currentTarget.value = ""; }}/>
