@@ -706,14 +706,16 @@ function ChatApp({ session }: { session: any }) {
       .in("conversation_id", ids).order("created_at", { ascending: true });
     if (messageError) { setChatError(messageError.message); setLoadingChats(false); return; }
     const imageUrls = new Map<string, string>();
-    for (const row of rows ?? []) {
-      if ((row.message_type === "image" || row.message_type === "voice" || row.message_type === "file") && row.content) {
-        const { data: signed } = await supabase.storage.from("post-images").createSignedUrl(
-          row.content, 60 * 60, row.message_type === "file" ? { download: true } : undefined
-        );
-        if (signed?.signedUrl) imageUrls.set(row.id, signed.signedUrl);
-      }
-    }
+    const attachmentRows = (rows ?? []).filter((row: any) =>
+      (row.message_type === "image" || row.message_type === "voice" || row.message_type === "file") && row.content
+    );
+    const signedResults = await Promise.all(attachmentRows.map(async (row: any) => {
+      const { data: signed } = await supabase.storage.from("post-images").createSignedUrl(
+        row.content, 60 * 60, row.message_type === "file" ? { download: true } : undefined
+      );
+      return { id: row.id, url: signed?.signedUrl };
+    }));
+    signedResults.forEach(result => { if (result.url) imageUrls.set(result.id, result.url); });
     const nextChats: Chat[] = (conversations ?? []).map((conv: any) => {
       const members = (memberRows ?? []).filter((m: any) => m.conversation_id === conv.id && m.user_id !== userId);
       const peer = profileMap.get(members[0]?.user_id) as any;
@@ -728,7 +730,7 @@ function ChatApp({ session }: { session: any }) {
         messages: msgs.map((m: any) => ({
           id: m.id, text: m.recalled_at ? "消息已撤回" : ((m.message_type === "image" || m.message_type === "voice" || m.message_type === "file" || m.message_type === "forward") ? (imageUrls.get(m.id) ?? m.content ?? "") : (m.content ?? "")),
           type: m.message_type ?? "text",
-          fileName: m.message_type === "file" ? (m.content ?? "").split("/").pop()?.replace(/^file-[0-9a-f-]{36}-/, "") : undefined,
+          fileName: m.message_type === "file" ? decodeURIComponent((m.content ?? "").split("/").pop()?.replace(/^file-[0-9a-f-]{36}-/, "") ?? "") : undefined,
           mine: m.sender_id === userId,
           recalled: Boolean(m.recalled_at),
           time: new Date(m.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
@@ -895,7 +897,7 @@ function ChatApp({ session }: { session: any }) {
     if (!file || !active) return;
     if (file.size > 20 * 1024 * 1024) { setChatError("文件不能超过 20MB。"); return; }
     setFileBusy(true); setChatError("");
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "attachment";
+    const safeName = encodeURIComponent(file.name).slice(0, 180) || "attachment";
     const path = userId + "/chat/file-" + crypto.randomUUID() + "-" + safeName;
     const { error: uploadError } = await supabase.storage.from("post-images").upload(path, file, {
       contentType: file.type || "application/octet-stream", upsert: false
