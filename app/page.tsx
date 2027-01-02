@@ -17,6 +17,8 @@ const tabs = [
 export default function Home() {
   const [session, setSession] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [splashDone, setSplashDone] = useState(false);
+  useEffect(() => { const timer = window.setTimeout(() => setSplashDone(true), 2600); return () => window.clearTimeout(timer); }, []);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [nickname, setNickname] = useState("");
   const [password, setPassword] = useState("");
@@ -67,12 +69,14 @@ export default function Home() {
     }
   }
 
+  if (!splashDone) return <main className="splash-screen"><div className="splash-stars"/><div className="splash-core"><div className="splash-eye"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M52 256C105 171 174 128 256 128s151 43 204 128c-53 85-122 128-204 128S105 341 52 256Z" fill="none" stroke="currentColor" strokeWidth="22"/><circle cx="256" cy="256" r="66" fill="currentColor"/></svg></div><div className="splash-word">简聊</div><div className="splash-sub">连接 · 从这里开始</div></div><div className="splash-progress"><span/></div></main>;
+
   if (authLoading) return <main className="auth-screen"><div className="auth-card"><div className="auth-logo" aria-label="简聊标志">◉</div><p>正在连接简聊…</p></div></main>;
 
   if (!session) return (
     <main className="auth-screen">
       <form className="auth-card" onSubmit={submitAuth}>
-        <div className="auth-logo">简</div>
+        <div className="auth-logo"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M52 256C105 171 174 128 256 128s151 43 204 128c-53 85-122 128-204 128S105 341 52 256Z" fill="none" stroke="currentColor" strokeWidth="22"/><circle cx="256" cy="256" r="66" fill="currentColor"/></svg></div>
         <h1>欢迎使用简聊</h1>
         <p className="auth-subtitle">让每一次连接，都简洁而自在</p>
         <div className="auth-switch">
@@ -1662,13 +1666,13 @@ function ChatApp({ session }: { session: any }) {
           </div>
         </>}
         {tab === "contacts" && <section className="simple-list"><div className="section-caption">新的好友申请</div>{friendRequests.map(r=><div className="friend-row" key={r.id}><span className="mini-avatar">{(r.person?.display_name||"简").slice(0,1)}</span><span>{r.person?.display_name||"用户"}<small>　请求添加你为好友</small></span><button onClick={()=>acceptFriendRequest(r.id)}>接受</button></div>)}{friendRequests.length===0 && <div className="empty">暂无新的好友申请</div>}<div className="section-caption">我的好友（{friends.length}）</div>{friends.map(f=><button type="button" className="contact-friend" key={f.id} onClick={()=>openPersonChat(f.person)} disabled={!f.person}><span className="mini-avatar">{(f.person?.display_name||"简").slice(0,1)}</span><span className="contact-friend-name">{f.person?.display_name||"好友"}</span><span className="contact-friend-action">发消息 <ChevronRight/></span></button>)}<div className="section-caption">搜索并添加好友</div><label className="search"><Search size={17}/><input value={peopleQuery} onChange={e=>setPeopleQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")searchPeople();}} placeholder="搜索用户昵称"/></label><button onClick={searchPeople}><Search size={17}/>　搜索用户</button>{peopleBusy && <div className="empty">正在搜索…</div>}{people.map(person=><div className="friend-row" key={person.id}><span className="mini-avatar">{(person.display_name||"简").slice(0,1)}</span><span>{person.display_name||"未设置昵称"}{person.bio ? <small>　{person.bio}</small> : null}<small>　粉丝 {person.followersCount ?? 0} · 关注 {person.followingCount ?? 0}</small></span><button onClick={()=>toggleFollow(person)}>{followingIds.includes(person.id)?"已关注":"关注"}</button><button onClick={()=>sendFriendRequest(person)}>加好友</button><button onClick={()=>openPersonChat(person)}>发消息</button></div>)}{!peopleBusy && peopleQuery.trim() && people.length===0 && <div className="empty">没有找到用户，试试完整昵称。</div>}<div className="section-caption">最近聊天</div>{chats.map(c=><button key={c.id} onClick={()=>{setTab("chat");setActiveId(c.id);setMobileConversation(true);}}><span className="mini-avatar">{c.avatar}</span>{c.name}<ChevronRight/></button>)}</section>}
-        {tab === "discover" && <section className="simple-list" style={{overflowY:"auto",paddingBottom:24}}>
-          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"12px 16px"}}>
-            <strong style={{fontSize:18}}>朋友圈</strong>
+        {tab === "discover" && <section className="moments-feed">
+          <div className="moments-cover"><div className="moments-cover-copy"><span>JIANLIAO · MOMENTS</span><strong>朋友圈</strong><small>记录生活，分享此刻</small></div><div className="moments-cover-avatar">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt=""/> : (myProfile?.display_name || "简").slice(0,1)}</div></div>
+          <div className="moments-toolbar"><strong>好友动态</strong>
             <div style={{display:"flex",gap:8}}>
-              <button onClick={loadPosts} disabled={postsLoading} style={{border:0,borderRadius:18,background:"#f0f2f4",color:"#56616c",padding:"9px 12px",fontWeight:600}}>{postsLoading ? "刷新中…" : "↻ 刷新"}</button>
-              <button onClick={() => postFileInput.current?.click()} disabled={postBusy} style={{border:0,borderRadius:18,background:"#eef7f1",color:"#16834f",padding:"9px 13px",fontWeight:600}}>＋ 图片</button>
-              <button onClick={createPost} disabled={postBusy} style={{border:0,borderRadius:18,background:"#16a36a",color:"#fff",padding:"9px 16px",fontWeight:600}}>{postBusy ? "发布中…" : "发布动态"}</button>
+              <button className="moments-refresh" onClick={loadPosts} disabled={postsLoading}>{postsLoading ? "刷新中…" : "刷新"}</button>
+              <button className="moments-photo" onClick={() => postFileInput.current?.click()} disabled={postBusy}>＋ 图片</button>
+              <button className="moments-publish" onClick={createPost} disabled={postBusy}>{postBusy ? "发布中…" : "＋ 发布"}</button>
             </div>
             <input ref={postFileInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden onChange={e => choosePostFiles(e.target.files)} />
           </div>
@@ -1681,7 +1685,7 @@ function ChatApp({ session }: { session: any }) {
           </div>}
           {postsLoading && <div className="empty">正在加载动态…</div>}
           {!postsLoading && posts.length===0 && <div className="empty">还没有动态，来发布第一条吧。</div>}
-          {posts.map(post=><article key={post.id} style={{padding:"16px",borderBottom:"1px solid #eef0f2"}}>
+          {posts.map(post=><article className="moment-card" key={post.id}>
             <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
               <div className="mini-avatar" style={{overflow:"hidden",flexShrink:0}}>{post.author?.avatar_url ? <img src={post.author.avatar_url} alt="" loading="lazy" style={{width:"100%",height:"100%",objectFit:"cover"}}/> : (post.author?.display_name || "简").slice(0,1)}</div>
               <div style={{flex:1,minWidth:0}}><strong>{post.author?.display_name || "简聊用户"}</strong><div style={{fontSize:12,color:"#999"}}>{post.visibility === "public" ? "公开动态" : post.visibility === "followers" ? "仅关注者可见" : post.visibility === "friends" ? "仅好友可见" : post.visibility === "private" ? "仅自己可见" : "简聊动态"}</div></div>{post.user_id === userId && <div style={{display:"flex",gap:10}}><button onClick={()=>editPost(post)} style={{border:0,background:"transparent",color:"#667085",fontSize:12,padding:"6px 2px"}}>编辑</button><button onClick={()=>deletePost(post)} style={{border:0,background:"transparent",color:"#9a6262",fontSize:12,padding:"6px 2px"}}>删除</button></div>}
