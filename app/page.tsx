@@ -1680,7 +1680,7 @@ function ChatApp({ session }: { session: any }) {
           {!postsLoading && posts.length===0 && <div className="empty">还没有动态，来发布第一条吧。</div>}
           {posts.map(post=><article key={post.id} style={{padding:"16px",borderBottom:"1px solid #eef0f2"}}>
             <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
-              <div className="mini-avatar">{(post.author?.display_name || "简").slice(0,1)}</div>
+              <div className="mini-avatar" style={{overflow:"hidden",flexShrink:0}}>{post.author?.avatar_url ? <img src={post.author.avatar_url} alt="" loading="lazy" style={{width:"100%",height:"100%",objectFit:"cover"}}/> : (post.author?.display_name || "简").slice(0,1)}</div>
               <div style={{flex:1,minWidth:0}}><strong>{post.author?.display_name || "简聊用户"}</strong><div style={{fontSize:12,color:"#999"}}>{post.visibility === "public" ? "公开动态" : post.visibility === "followers" ? "仅关注者可见" : post.visibility === "friends" ? "仅好友可见" : post.visibility === "private" ? "仅自己可见" : "简聊动态"}</div></div>{post.user_id === userId && <div style={{display:"flex",gap:10}}><button onClick={()=>editPost(post)} style={{border:0,background:"transparent",color:"#667085",fontSize:12,padding:"6px 2px"}}>编辑</button><button onClick={()=>deletePost(post)} style={{border:0,background:"transparent",color:"#9a6262",fontSize:12,padding:"6px 2px"}}>删除</button></div>}
             </div>
             {post.content && <p style={{margin:"0 0 8px",lineHeight:1.7,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{post.content}</p>}
@@ -1693,7 +1693,7 @@ function ChatApp({ session }: { session: any }) {
               <span style={{marginLeft:"auto",fontSize:12,color:"#9aa0a6"}}>{new Date(post.created_at).toLocaleString()}</span>
             </div>
             {post.comments?.length > 0 && <div style={{background:"#f7f8f9",borderRadius:9,padding:"9px 11px",fontSize:13,lineHeight:1.7}}>
-              {post.comments.map((comment: any)=><div key={comment.id} style={{display:"flex",alignItems:"flex-start",gap:8}}><div style={{flex:1,minWidth:0}}><strong style={{color:"#4b78a8"}}>{comment.author?.display_name || "简聊用户"}：</strong>{comment.content}</div>{comment.user_id === userId && <div style={{display:"flex",gap:8}}><button onClick={()=>editPostComment(post,comment)} style={{border:0,background:"transparent",color:"#667085",fontSize:11,padding:"2px 0"}}>编辑</button><button onClick={()=>deletePostComment(post,comment)} style={{border:0,background:"transparent",color:"#9a6262",fontSize:11,padding:"2px 0"}}>删除</button></div>}</div>)}
+              {post.comments.map((comment: any)=><div key={comment.id} style={{display:"flex",alignItems:"flex-start",gap:8}}><div style={{flex:1,minWidth:0}}><span style={{display:"inline-flex",alignItems:"center",gap:5,marginRight:4}}>{comment.author?.avatar_url ? <img src={comment.author.avatar_url} alt="" loading="lazy" style={{width:18,height:18,borderRadius:"50%",objectFit:"cover",verticalAlign:"middle"}}/> : null}<strong style={{color:"#4b78a8"}}>{comment.author?.display_name || "简聊用户"}：</strong></span>{comment.content}</div>{comment.user_id === userId && <div style={{display:"flex",gap:8}}><button onClick={()=>editPostComment(post,comment)} style={{border:0,background:"transparent",color:"#667085",fontSize:11,padding:"2px 0"}}>编辑</button><button onClick={()=>deletePostComment(post,comment)} style={{border:0,background:"transparent",color:"#9a6262",fontSize:11,padding:"2px 0"}}>删除</button></div>}</div>)}
             </div>}
           </article>)}
         </section>}
