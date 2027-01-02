@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "capacitor.config.ts"
+      - "public/jianliao-icon.svg"
       - ".github/workflows/android-apk.yml"
 
 jobs:
