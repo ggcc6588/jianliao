@@ -3,9 +3,9 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "简聊",
-  description: "简单、轻快的即时聊天",
+  description: "简洁、克制的即时通讯",
   manifest: "/manifest.webmanifest",
-  themeColor: "#07c160"
+  themeColor: "#090a0c"
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
