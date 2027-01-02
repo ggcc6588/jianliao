@@ -1664,6 +1664,7 @@ function ChatApp({ session }: { session: any }) {
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"12px 16px"}}>
             <strong style={{fontSize:18}}>朋友圈</strong>
             <div style={{display:"flex",gap:8}}>
+              <button onClick={loadPosts} disabled={postsLoading} style={{border:0,borderRadius:18,background:"#f0f2f4",color:"#56616c",padding:"9px 12px",fontWeight:600}}>{postsLoading ? "刷新中…" : "↻ 刷新"}</button>
               <button onClick={() => postFileInput.current?.click()} disabled={postBusy} style={{border:0,borderRadius:18,background:"#eef7f1",color:"#16834f",padding:"9px 13px",fontWeight:600}}>＋ 图片</button>
               <button onClick={createPost} disabled={postBusy} style={{border:0,borderRadius:18,background:"#16a36a",color:"#fff",padding:"9px 16px",fontWeight:600}}>{postBusy ? "发布中…" : "发布动态"}</button>
             </div>
