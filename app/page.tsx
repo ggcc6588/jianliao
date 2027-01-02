@@ -1173,7 +1173,7 @@ function ChatApp({ session }: { session: any }) {
       .on("postgres_changes", { event: "*", schema: "public", table: "message_reactions" }, () => { loadChats(); })
       .subscribe();
     const friendRequestChannel = supabase.channel("jianliao-friend-requests-" + userId)
-      .on("postgres_changes", { event: "*", schema: "public", table: "friend_requests", filter: "recipient_id=eq." + userId }, () => { loadFriends(); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "friend_requests" }, () => { loadFriends(); loadChats(); })
       .subscribe();
     return () => {
       supabase.removeChannel(messageChannel);
@@ -1472,9 +1472,34 @@ function ChatApp({ session }: { session: any }) {
   }
 
   async function acceptFriendRequest(requestId: string) {
-    const { error } = await supabase.from("friend_requests").update({ status: "accepted" }).eq("id", requestId).eq("recipient_id", userId);
-    if (error) { setChatError(error.message); return; }
-    await loadFriends();
+    const { data: request, error } = await supabase.from("friend_requests")
+      .update({ status: "accepted" }).eq("id", requestId).eq("recipient_id", userId)
+      .select("requester_id,recipient_id").single();
+    if (error || !request) { setChatError(error?.message ?? "接受好友申请失败。"); return; }
+    const friendId = request.requester_id;
+    const { data: mine, error: mineError } = await supabase.from("conversation_members")
+      .select("conversation_id").eq("user_id", userId);
+    if (mineError) { setChatError(mineError.message); await loadFriends(); return; }
+    const ids = (mine ?? []).map((row: any) => row.conversation_id);
+    let exists = false;
+    if (ids.length) {
+      const { data: shared, error: sharedError } = await supabase.from("conversation_members")
+        .select("conversation_id").eq("user_id", friendId).in("conversation_id", ids).limit(1);
+      if (sharedError) { setChatError(sharedError.message); await loadFriends(); return; }
+      exists = !!shared?.length;
+    }
+    if (!exists) {
+      const { data: conversation, error: createError } = await supabase.from("conversations")
+        .insert({ type: "direct", created_by: userId }).select("id").single();
+      if (createError || !conversation) { setChatError(createError?.message ?? "好友已通过，但聊天创建失败。"); await loadFriends(); return; }
+      const { error: memberError } = await supabase.from("conversation_members").insert([
+        { conversation_id: conversation.id, user_id: userId },
+        { conversation_id: conversation.id, user_id: friendId }
+      ]);
+      if (memberError) { setChatError(memberError.message); await loadFriends(); return; }
+    }
+    await Promise.all([loadFriends(), loadChats()]);
+    setChatError("已通过好友申请，好友已加入消息列表。");
   }
 
   async function searchPeople() {
@@ -1525,68 +1550,25 @@ function ChatApp({ session }: { session: any }) {
   }
 
   async function openPersonChat(person: any) {
-    if (!person?.id) { setChatError("好友资料不完整，暂时无法打开聊天。"); return; }
-    if (person.id === userId) { setChatError("不能和自己的账号发起聊天。"); return; }
-
-    // Open a real conversation surface immediately, with the tapped friend as its header.
-    const pendingId = "pending-" + person.id;
-    const pendingChat: Chat = {
-      id: pendingId, name: person.display_name || "好友",
-      avatar: (person.display_name || "简").slice(0, 1),
-      avatar_url: person.avatar_url ?? null, color: "#dce8f5",
-      type: "direct", created_by: userId, preview: "正在打开聊天…", time: "", messages: []
-    };
+    if (!person?.id || person.id === userId) return;
     setChatError("");
     setTab("chat");
     setMobileConversation(true);
-    setChats(current => [pendingChat, ...current.filter(chat => chat.id !== pendingId)]);
-    setActiveId(pendingId);
-
-    try {
-      const { data: mine, error: mineError } = await supabase.from("conversation_members")
-        .select("conversation_id").eq("user_id", userId);
-      if (mineError) throw mineError;
-      const ids = [...new Set((mine ?? []).map((row: any) => row.conversation_id))];
-
-      if (ids.length) {
-        const { data: shared, error: sharedError } = await supabase.from("conversation_members")
-          .select("conversation_id").eq("user_id", person.id).in("conversation_id", ids).limit(1);
-        if (sharedError) throw sharedError;
-        if (shared?.length) {
-          const existingId = shared[0].conversation_id;
-          setChats(current => current.filter(chat => chat.id !== pendingId));
-          setActiveId(existingId);
-          await loadChats();
-          setMobileConversation(true);
-          return;
-        }
-      }
-
-      const { data: conv, error: createError } = await supabase.from("conversations")
-        .insert({ type: "direct", created_by: userId }).select("id").single();
-      if (createError || !conv) throw createError ?? new Error("创建聊天失败，请稍后重试。");
-
-      const { error: memberError } = await supabase.from("conversation_members").insert([
-        { conversation_id: conv.id, user_id: userId },
-        { conversation_id: conv.id, user_id: person.id }
-      ]);
-      if (memberError) {
-        await supabase.from("conversations").delete().eq("id", conv.id);
-        throw memberError;
-      }
-
-      setChats(current => [{
-        ...pendingChat, id: conv.id, preview: "开始聊天吧"
-      }, ...current.filter(chat => chat.id !== pendingId && chat.id !== conv.id)]);
-      setActiveId(conv.id);
-      setMobileConversation(true);
-      // Do not let a background refresh replace the just-opened conversation.
-      void loadChats();
-    } catch (error) {
-      setChats(current => current.filter(chat => chat.id !== pendingId));
-      setActiveId("");
-      setChatError("打开聊天失败：" + (error instanceof Error ? error.message : "请稍后重试。"));
-    }
+    // A chat is available only after the friend request has been accepted.
+    const { data: mine, error: mineError } = await supabase.from("conversation_members")
+      .select("conversation_id").eq("user_id", userId);
+    if (mineError) { setChatError("打开聊天失败：" + mineError.message); return; }
+    const ids = (mine ?? []).map((row: any) => row.conversation_id);
+    if (!ids.length) { setChatError("好友聊天正在同步，请稍后再试。"); return; }
+    const { data: shared, error: sharedError } = await supabase.from("conversation_members")
+      .select("conversation_id").eq("user_id", person.id).in("conversation_id", ids).limit(1);
+    if (sharedError) { setChatError("打开聊天失败：" + sharedError.message); return; }
+    if (!shared?.length) { setChatError("好友聊天正在同步，请稍后再试。"); return; }
+    const conversationId = shared[0].conversation_id;
+    setActiveId(conversationId);
+    await loadChats();
+    setActiveId(conversationId);
+    setMobileConversation(true);
   }
 
   async function createGroup() {
@@ -1863,7 +1845,7 @@ function ChatApp({ session }: { session: any }) {
             <button title="表情" onClick={()=>setEmojiOpen(open=>!open)} aria-expanded={emojiOpen}><Smile/></button><button title="发送图片" onClick={() => chatImageInput.current?.click()} disabled={imageBusy}><ImageIcon/></button><input ref={chatImageInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={e => { const file = e.target.files?.[0]; if (file) sendChatImage(file); e.currentTarget.value = ""; }}/><button title="发送文件" onClick={() => chatFileInput.current?.click()} disabled={fileBusy || imageBusy}><Paperclip/></button><input ref={chatFileInput} type="file" hidden onChange={e => { const file = e.target.files?.[0]; if (file) sendChatFile(file); e.currentTarget.value = ""; }}/>
             <button className="send-button" onClick={sendMessage} disabled={!draft.trim()}><Send size={18}/></button>
           </footer></>
-        </> : <div className="placeholder"><div className="avatar big">简</div><h2>{loadingChats ? "正在加载聊天" : "还没有聊天"}</h2><p>点击左上方的 +，输入好友昵称即可发起聊天。</p><button className="auth-submit" onClick={createChat}>发起新聊天</button></div> : <div className="placeholder"><div className="avatar big">简</div><h2>{tabs.find(t=>t.key===tab)?.label}</h2><p>这里将继续完善。</p></div>}
+        </> : <div className="placeholder"><div className="avatar big">简</div><h2>{loadingChats ? "正在加载聊天" : "还没有聊天"}</h2><p>好友通过申请后，会自动出现在消息列表。</p></div> : <div className="placeholder"><div className="avatar big">简</div><h2>{tabs.find(t=>t.key===tab)?.label}</h2><p>这里将继续完善。</p></div>}
         {chatError && <div className="auth-error" role="alert">{chatError}</div>}
       </section>
     </main>
