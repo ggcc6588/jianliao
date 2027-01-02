@@ -188,7 +188,7 @@ function ChatApp({ session }: { session: any }) {
     if (!activeId) { setDraft(""); return; }
     try { setDraft(window.localStorage.getItem("jianliao-draft-" + userId + "-" + activeId) ?? ""); } catch { setDraft(""); }
   }, [activeId, userId]);
-  const active = chats.find(c => c.id === activeId) ?? chats[0];
+  const active = chats.find(c => c.id === activeId) ?? (activeId ? undefined : chats[0]);
   useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
   useEffect(() => {
     if (!activeId) return;
@@ -1527,54 +1527,64 @@ function ChatApp({ session }: { session: any }) {
   async function openPersonChat(person: any) {
     if (!person?.id) { setChatError("好友资料不完整，暂时无法打开聊天。"); return; }
     if (person.id === userId) { setChatError("不能和自己的账号发起聊天。"); return; }
-    // Switch to the conversation view immediately; never wait for the full chat history first.
+
+    // Open a real conversation surface immediately, with the tapped friend as its header.
+    const pendingId = "pending-" + person.id;
+    const pendingChat: Chat = {
+      id: pendingId, name: person.display_name || "好友",
+      avatar: (person.display_name || "简").slice(0, 1),
+      avatar_url: person.avatar_url ?? null, color: "#dce8f5",
+      type: "direct", created_by: userId, preview: "正在打开聊天…", time: "", messages: []
+    };
+    setChatError("");
     setTab("chat");
     setMobileConversation(true);
-    setChatError("");
+    setChats(current => [pendingChat, ...current.filter(chat => chat.id !== pendingId)]);
+    setActiveId(pendingId);
+
     try {
       const { data: mine, error: mineError } = await supabase.from("conversation_members")
         .select("conversation_id").eq("user_id", userId);
       if (mineError) throw mineError;
       const ids = [...new Set((mine ?? []).map((row: any) => row.conversation_id))];
+
       if (ids.length) {
         const { data: shared, error: sharedError } = await supabase.from("conversation_members")
           .select("conversation_id").eq("user_id", person.id).in("conversation_id", ids).limit(1);
         if (sharedError) throw sharedError;
         if (shared?.length) {
-          setActiveId(shared[0].conversation_id);
-          void loadChats();
+          const existingId = shared[0].conversation_id;
+          setChats(current => current.filter(chat => chat.id !== pendingId));
+          setActiveId(existingId);
+          await loadChats();
+          setMobileConversation(true);
           return;
         }
       }
+
       const { data: conv, error: createError } = await supabase.from("conversations")
         .insert({ type: "direct", created_by: userId }).select("id").single();
       if (createError || !conv) throw createError ?? new Error("创建聊天失败，请稍后重试。");
+
       const { error: memberError } = await supabase.from("conversation_members").insert([
         { conversation_id: conv.id, user_id: userId },
         { conversation_id: conv.id, user_id: person.id }
       ]);
       if (memberError) {
-        // Avoid leaving an unusable empty conversation behind.
         await supabase.from("conversations").delete().eq("id", conv.id);
         throw memberError;
       }
-      const newChat: Chat = {
-        id: conv.id,
-        name: person.display_name || "好友",
-        avatar: (person.display_name || "简").slice(0, 1),
-        avatar_url: person.avatar_url ?? null,
-        color: "#dce8f5",
-        type: "direct",
-        created_by: userId,
-        preview: "开始聊天吧",
-        time: "",
-        messages: []
-      };
-      setChats(current => [newChat, ...current.filter(chat => chat.id !== conv.id)]);
+
+      setChats(current => [{
+        ...pendingChat, id: conv.id, preview: "开始聊天吧"
+      }, ...current.filter(chat => chat.id !== pendingId && chat.id !== conv.id)]);
       setActiveId(conv.id);
-      // Refresh history and member/profile data without blocking navigation.
+      setMobileConversation(true);
+      // Do not let a background refresh replace the just-opened conversation.
       void loadChats();
     } catch (error) {
+      setChats(current => current.filter(chat => chat.id !== pendingId));
+      setActiveId("");
       setChatError("打开聊天失败：" + (error instanceof Error ? error.message : "请稍后重试。"));
     }
   }
@@ -1754,7 +1764,7 @@ function ChatApp({ session }: { session: any }) {
               <div className="avatar" style={{ background: chat.color }}>{chat.avatar_url ? <img src={chat.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : chat.avatar}</div>
               <div className="chat-meta"><div className="chat-top"><strong>{pinnedChatIds.includes(chat.id) && <span style={{color:"#07a45b",fontSize:12,marginRight:5}}>📌</span>}{chat.name}</strong><span style={{display:"flex",alignItems:"center",gap:8}}><span role="button" tabIndex={0} title={pinnedChatIds.includes(chat.id) ? "取消置顶" : "置顶聊天"} onClick={event => { event.stopPropagation(); toggleChatPin(chat.id); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); toggleChatPin(chat.id); } }} style={{fontSize:11,color:pinnedChatIds.includes(chat.id) ? "#07a45b" : "#89938d",padding:"3px 4px"}}>{pinnedChatIds.includes(chat.id) ? "取消置顶" : "置顶"}</span><span role="button" tabIndex={0} title={mutedChatIds.includes(chat.id) ? "取消免打扰" : "开启免打扰"} onClick={event => { event.stopPropagation(); toggleChatMute(chat.id); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); toggleChatMute(chat.id); } }} style={{fontSize:11,color:mutedChatIds.includes(chat.id) ? "#07a45b" : "#89938d",padding:"3px 4px"}}>{mutedChatIds.includes(chat.id) ? "🔕" : "免打扰"}</span>{!mutedChatIds.includes(chat.id) && (unreadCounts[chat.id] ?? 0) > 0 && <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:10,background:"#e5484d",color:"#fff",fontSize:11,lineHeight:"18px",textAlign:"center"}}>{(unreadCounts[chat.id] ?? 0) > 99 ? "99+" : unreadCounts[chat.id]}</span>}<time>{chat.time}</time></span></div><div className="chat-bottom"><span>{query.trim() && !chat.name.toLowerCase().includes(query.trim().toLowerCase()) ? `匹配到 ${chat.messages.filter(message => !message.recalled && message.text.toLowerCase().includes(query.trim().toLowerCase())).length} 条聊天记录` : chat.preview}</span></div></div>
             </button>)}
-            {!loadingChats && friends.filter(f => f.person && !chats.some(chat => chat.type === "direct" && chat.name === f.person.display_name) && (!query.trim() || (f.person.display_name || "").toLowerCase().includes(query.trim().toLowerCase()))).map(f => <button type="button" key={"friend-"+f.id} className="chat-row friend-chat-row" onClick={() => openPersonChat(f.person)}><div className="avatar">{(f.person.display_name || "简").slice(0,1)}</div><div className="chat-meta"><div className="chat-top"><strong>{f.person.display_name || "好友"}</strong><time>好友</time></div><div className="chat-bottom"><span>点击开始聊天</span></div></div></button>)}
+            {!loadingChats && friends.filter(f => f.person && !chats.some(chat => chat.type === "direct" && chat.name === f.person.display_name) && (!query.trim() || (f.person.display_name || "").toLowerCase().includes(query.trim().toLowerCase()))).map(f => <button type="button" key={"friend-"+f.id} className="chat-row friend-chat-row" onClick={(event) => { event.preventDefault(); event.stopPropagation(); void openPersonChat(f.person); }}><div className="avatar">{(f.person.display_name || "简").slice(0,1)}</div><div className="chat-meta"><div className="chat-top"><strong>{f.person.display_name || "好友"}</strong><time>好友</time></div><div className="chat-bottom"><span>点击开始聊天</span></div></div></button>)}
             {!loadingChats && visibleChats.length === 0 && friends.length === 0 && <div className="empty">还没有聊天，添加好友后会显示在这里</div>}
           </div>
         </>}
