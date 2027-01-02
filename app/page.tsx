@@ -896,6 +896,19 @@ function ChatApp({ session }: { session: any }) {
   }
 
 
+
+  async function editPostComment(post: any, comment: any) {
+    if (comment.user_id !== userId) return;
+    const content = window.prompt("修改评论内容", comment.content ?? "");
+    if (content === null) return;
+    if (!content.trim()) { setChatError("评论内容不能为空。"); return; }
+    const { error } = await supabase.from("post_comments").update({ content: content.trim() }).eq("id", comment.id).eq("user_id", userId);
+    if (error) { setChatError("修改评论失败：" + error.message); return; }
+    setPosts(current => current.map(item => item.id === post.id
+      ? { ...item, comments: (item.comments ?? []).map((entry: any) => entry.id === comment.id ? { ...entry, content: content.trim() } : entry) }
+      : item));
+  }
+
   async function deletePostComment(post: any, comment: any) {
     if (comment.user_id !== userId) return;
     if (!window.confirm("确定删除这条评论吗？")) return;
@@ -1680,7 +1693,7 @@ function ChatApp({ session }: { session: any }) {
               <span style={{marginLeft:"auto",fontSize:12,color:"#9aa0a6"}}>{new Date(post.created_at).toLocaleString()}</span>
             </div>
             {post.comments?.length > 0 && <div style={{background:"#f7f8f9",borderRadius:9,padding:"9px 11px",fontSize:13,lineHeight:1.7}}>
-              {post.comments.map((comment: any)=><div key={comment.id} style={{display:"flex",alignItems:"flex-start",gap:8}}><div style={{flex:1,minWidth:0}}><strong style={{color:"#4b78a8"}}>{comment.author?.display_name || "简聊用户"}：</strong>{comment.content}</div>{comment.user_id === userId && <button onClick={()=>deletePostComment(post,comment)} style={{border:0,background:"transparent",color:"#9a6262",fontSize:11,padding:"2px 0"}}>删除</button>}</div>)}
+              {post.comments.map((comment: any)=><div key={comment.id} style={{display:"flex",alignItems:"flex-start",gap:8}}><div style={{flex:1,minWidth:0}}><strong style={{color:"#4b78a8"}}>{comment.author?.display_name || "简聊用户"}：</strong>{comment.content}</div>{comment.user_id === userId && <div style={{display:"flex",gap:8}}><button onClick={()=>editPostComment(post,comment)} style={{border:0,background:"transparent",color:"#667085",fontSize:11,padding:"2px 0"}}>编辑</button><button onClick={()=>deletePostComment(post,comment)} style={{border:0,background:"transparent",color:"#9a6262",fontSize:11,padding:"2px 0"}}>删除</button></div>}</div>)}
             </div>}
           </article>)}
         </section>}
