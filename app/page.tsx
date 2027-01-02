@@ -885,6 +885,17 @@ function ChatApp({ session }: { session: any }) {
     setChatError("动态已删除。");
   }
 
+
+  async function deletePostComment(post: any, comment: any) {
+    if (comment.user_id !== userId) return;
+    if (!window.confirm("确定删除这条评论吗？")) return;
+    const { error } = await supabase.from("post_comments").delete().eq("id", comment.id).eq("user_id", userId);
+    if (error) { setChatError("删除评论失败：" + error.message); return; }
+    setPosts(current => current.map(item => item.id === post.id
+      ? { ...item, comments: (item.comments ?? []).filter((entry: any) => entry.id !== comment.id) }
+      : item));
+  }
+
   async function togglePostLike(post: any) {
     const mine = (post.likes ?? []).some((like: any) => like.user_id === userId);
     const result = mine
@@ -1659,7 +1670,7 @@ function ChatApp({ session }: { session: any }) {
               <span style={{marginLeft:"auto",fontSize:12,color:"#9aa0a6"}}>{new Date(post.created_at).toLocaleString()}</span>
             </div>
             {post.comments?.length > 0 && <div style={{background:"#f7f8f9",borderRadius:9,padding:"9px 11px",fontSize:13,lineHeight:1.7}}>
-              {post.comments.map((comment: any)=><div key={comment.id}><strong style={{color:"#4b78a8"}}>{comment.author?.display_name || "简聊用户"}：</strong>{comment.content}</div>)}
+              {post.comments.map((comment: any)=><div key={comment.id} style={{display:"flex",alignItems:"flex-start",gap:8}}><div style={{flex:1,minWidth:0}}><strong style={{color:"#4b78a8"}}>{comment.author?.display_name || "简聊用户"}：</strong>{comment.content}</div>{comment.user_id === userId && <button onClick={()=>deletePostComment(post,comment)} style={{border:0,background:"transparent",color:"#9a6262",fontSize:11,padding:"2px 0"}}>删除</button>}</div>)}
             </div>}
           </article>)}
         </section>}
