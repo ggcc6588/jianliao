@@ -1525,33 +1525,57 @@ function ChatApp({ session }: { session: any }) {
   }
 
   async function openPersonChat(person: any) {
-    if (!person?.id) { setChatError("用户资料不完整，暂时无法发起聊天。"); return; }
+    if (!person?.id) { setChatError("好友资料不完整，暂时无法打开聊天。"); return; }
+    if (person.id === userId) { setChatError("不能和自己的账号发起聊天。"); return; }
+    // Switch to the conversation view immediately; never wait for the full chat history first.
+    setTab("chat");
+    setMobileConversation(true);
     setChatError("");
     try {
-      const { data: mine, error: mineError } = await supabase.from("conversation_members").select("conversation_id").eq("user_id", userId);
+      const { data: mine, error: mineError } = await supabase.from("conversation_members")
+        .select("conversation_id").eq("user_id", userId);
       if (mineError) throw mineError;
-      const ids = (mine ?? []).map((r: any) => r.conversation_id);
+      const ids = [...new Set((mine ?? []).map((row: any) => row.conversation_id))];
       if (ids.length) {
         const { data: shared, error: sharedError } = await supabase.from("conversation_members")
           .select("conversation_id").eq("user_id", person.id).in("conversation_id", ids).limit(1);
         if (sharedError) throw sharedError;
         if (shared?.length) {
-          await loadChats();
-          setActiveId(shared[0].conversation_id); setTab("chat"); setMobileConversation(true);
+          setActiveId(shared[0].conversation_id);
+          void loadChats();
           return;
         }
       }
-      const { data: conv, error } = await supabase.from("conversations")
+      const { data: conv, error: createError } = await supabase.from("conversations")
         .insert({ type: "direct", created_by: userId }).select("id").single();
-      if (error || !conv) throw error ?? new Error("创建聊天失败，请稍后重试。");
+      if (createError || !conv) throw createError ?? new Error("创建聊天失败，请稍后重试。");
       const { error: memberError } = await supabase.from("conversation_members").insert([
-        { conversation_id: conv.id, user_id: userId }, { conversation_id: conv.id, user_id: person.id }
+        { conversation_id: conv.id, user_id: userId },
+        { conversation_id: conv.id, user_id: person.id }
       ]);
-      if (memberError) throw memberError;
-      await loadChats();
-      setActiveId(conv.id); setTab("chat"); setMobileConversation(true);
+      if (memberError) {
+        // Avoid leaving an unusable empty conversation behind.
+        await supabase.from("conversations").delete().eq("id", conv.id);
+        throw memberError;
+      }
+      const newChat: Chat = {
+        id: conv.id,
+        name: person.display_name || "好友",
+        avatar: (person.display_name || "简").slice(0, 1),
+        avatar_url: person.avatar_url ?? null,
+        color: "#dce8f5",
+        type: "direct",
+        created_by: userId,
+        preview: "开始聊天吧",
+        time: "",
+        messages: []
+      };
+      setChats(current => [newChat, ...current.filter(chat => chat.id !== conv.id)]);
+      setActiveId(conv.id);
+      // Refresh history and member/profile data without blocking navigation.
+      void loadChats();
     } catch (error) {
-      setChatError(error instanceof Error ? error.message : "打开聊天失败，请稍后重试。");
+      setChatError("打开聊天失败：" + (error instanceof Error ? error.message : "请稍后重试。"));
     }
   }
 
