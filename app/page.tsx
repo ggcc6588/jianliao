@@ -1602,7 +1602,7 @@ function ChatApp({ session }: { session: any }) {
       <aside className={`sidebar ${mobileConversation ? "mobile-hidden" : ""}`}>
         <header className="list-header">
           <div><div className="eyebrow">JIANLIAO</div><h1>{tabs.find(t => t.key === tab)?.label}</h1></div>
-          <div className="header-actions"><button className="icon-button" aria-label="创建群聊" title="创建群聊" onClick={createGroup}><Users size={19}/></button><button className="icon-button" aria-label="发起聊天" title="发起聊天" onClick={createChat}><Plus size={21}/></button></div>
+          <div className="header-actions">{tab === "chat" && Object.values(unreadCounts).some(count => count > 0) && <button className="icon-button" aria-label="全部标为已读" title="全部标为已读" onClick={() => setUnreadCounts({})} style={{fontSize:12,width:"auto",padding:"0 8px"}}>全部已读</button>}<button className="icon-button" aria-label="创建群聊" title="创建群聊" onClick={createGroup}><Users size={19}/></button><button className="icon-button" aria-label="发起聊天" title="发起聊天" onClick={createChat}><Plus size={21}/></button></div>
         </header>
         {tab === "chat" && <>
           <label className="search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索好友或聊天内容"/></label>
