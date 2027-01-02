@@ -1512,7 +1512,6 @@ function ChatApp({ session }: { session: any }) {
       const { error: memberError } = await supabase.from("conversation_members")
         .insert([{ conversation_id: conv.id, user_id: userId }, { conversation_id: conv.id, user_id: person.id }]);
       if (memberError) {
-        await supabase.from("conversations").delete().eq("id", conv.id);
         throw memberError;
       }
       await loadChats();
