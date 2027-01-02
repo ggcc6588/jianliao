@@ -1,1 +1,23 @@
-{"name":"简聊","short_name":"简聊","start_url":"/","display":"standalone","background_color":"#f7f8fa","theme_color":"#07c160","lang":"zh-CN"}
+{
+  "id": "/jianliao/",
+  "name": "简聊",
+  "short_name": "简聊",
+  "description": "简单、轻快的即时聊天",
+  "start_url": "/jianliao/",
+  "scope": "/jianliao/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#f7f8fa",
+  "theme_color": "#202923",
+  "lang": "zh-CN",
+  "categories": ["social", "communication"],
+  "icons": [
+    {
+      "src": "/jianliao/jianliao-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
