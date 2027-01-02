@@ -1069,7 +1069,14 @@ function ChatApp({ session }: { session: any }) {
       .from("conversation_members").select("conversation_id").eq("user_id", userId);
     if (memberError) { if (requestId === loadChatsRequestRef.current) { setChatError(memberError.message); setLoadingChats(false); } return; }
     const ids = (memberships ?? []).map((m: any) => m.conversation_id);
-    if (!ids.length) { if (requestId === loadChatsRequestRef.current) { setChats([]); setActiveId(""); setLoadingChats(false); } return; }
+    if (!ids.length) {
+      if (requestId === loadChatsRequestRef.current) {
+        // Preserve a just-opened local chat shell while membership visibility catches up.
+        if (!activeIdRef.current) { setChats([]); setActiveId(""); }
+        setLoadingChats(false);
+      }
+      return;
+    }
     const { data: conversations, error: convError } = await supabase
       .from("conversations").select("id,type,name,avatar_url,created_at,created_by").in("id", ids).order("created_at", { ascending: false });
     if (convError) { if (requestId === loadChatsRequestRef.current) { setChatError(convError.message); setLoadingChats(false); } return; }
@@ -1556,25 +1563,35 @@ function ChatApp({ session }: { session: any }) {
     if (!person?.id || person.id === userId) return;
     setChatError("");
     setTab("chat");
-    setMobileConversation(true);
+    // Stay on the friend list until a real conversation is ready. This avoids
+    // switching to the empty-state screen while the database lookup is pending.
+    setMobileConversation(false);
     try {
-      // Always resolve a real direct conversation before showing the composer.
       const { data: mine, error: mineError } = await supabase.from("conversation_members")
         .select("conversation_id").eq("user_id", userId);
       if (mineError) throw mineError;
-      const ids = (mine ?? []).map((row: any) => row.conversation_id);
+      const mineIds = (mine ?? []).map((row: any) => row.conversation_id);
+
       let conversationId = "";
-      if (ids.length) {
+      if (mineIds.length) {
         const { data: shared, error: sharedError } = await supabase.from("conversation_members")
-          .select("conversation_id").eq("user_id", person.id).in("conversation_id", ids).limit(1);
+          .select("conversation_id").eq("user_id", person.id).in("conversation_id", mineIds);
         if (sharedError) throw sharedError;
-        conversationId = shared?.[0]?.conversation_id ?? "";
+        const sharedIds = [...new Set((shared ?? []).map((row: any) => row.conversation_id))];
+        if (sharedIds.length) {
+          const { data: directRows, error: directError } = await supabase.from("conversations")
+            .select("id").in("id", sharedIds).eq("type", "direct").order("created_at", { ascending: false }).limit(1);
+          if (directError) throw directError;
+          conversationId = directRows?.[0]?.id ?? "";
+        }
       }
-      // Repair older accepted-friend records that never received a conversation.
+
+      // Older accepted friends may not have a direct conversation yet. Create
+      // one and add both members before navigating to the conversation screen.
       if (!conversationId) {
         const { data: conversation, error: createError } = await supabase.from("conversations")
           .insert({ type: "direct", created_by: userId }).select("id").single();
-        if (createError || !conversation) throw createError ?? new Error("无法创建聊天会话。");
+        if (createError || !conversation?.id) throw createError ?? new Error("无法创建聊天会话。");
         const { error: memberError } = await supabase.from("conversation_members").insert([
           { conversation_id: conversation.id, user_id: userId },
           { conversation_id: conversation.id, user_id: person.id }
@@ -1582,11 +1599,37 @@ function ChatApp({ session }: { session: any }) {
         if (memberError) throw memberError;
         conversationId = conversation.id;
       }
-      setActiveId(conversationId);
-      await loadChats();
+
+      // Confirm both participants are attached. Do not open a dead-end screen.
+      const { data: confirmedMembers, error: confirmError } = await supabase.from("conversation_members")
+        .select("user_id").eq("conversation_id", conversationId).in("user_id", [userId, person.id]);
+      if (confirmError) throw confirmError;
+      const confirmedIds = new Set((confirmedMembers ?? []).map((row: any) => row.user_id));
+      if (!confirmedIds.has(userId) || !confirmedIds.has(person.id)) {
+        throw new Error("聊天成员信息尚未完整保存，请再试一次。");
+      }
+
+      const displayName = person.display_name || "好友";
+      const fallbackChat: Chat = {
+        id: conversationId,
+        name: displayName,
+        avatar: displayName.slice(0, 1),
+        avatar_url: person.avatar_url ?? null,
+        color: "#dce8f5",
+        preview: "开始聊天吧",
+        time: "",
+        type: "direct",
+        created_by: userId,
+        messages: []
+      };
+      // Insert a local conversation immediately so the chat window has a
+      // valid active object even before the full message-list refresh completes.
+      setChats(current => [fallbackChat, ...current.filter(chat => chat.id !== conversationId)]);
       setActiveId(conversationId);
       setMobileConversation(true);
+      void loadChats();
     } catch (error) {
+      setMobileConversation(false);
       setChatError("打开聊天失败：" + (error instanceof Error ? error.message : "请稍后重试"));
     }
   }
