@@ -31,6 +31,14 @@ jobs:
           npm install --no-save @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7
           npx cap add android
           npx cap sync android
+      - name: Generate branded Android launcher icons
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick
+          mkdir -p resources
+          convert -background none public/jianliao-icon.svg -resize 1024x1024 resources/icon.png
+          npm install --no-save @capacitor/assets@latest
+          npx capacitor-assets generate --android --iconBackgroundColor '#08090b' --iconBackgroundColorDark '#08090b'
       - name: Build debug APK
         working-directory: android
         run: |
