@@ -82,3 +82,45 @@ using (
   user_id = (select auth.uid())
   or public.jianliao_is_conversation_owner(conversation_id)
 );
+
+
+-- 简聊消息表：允许会话成员读取和发送消息，避免 permission denied for table messages。
+grant select, insert, update, delete on public.messages to authenticated;
+alter table public.messages enable row level security;
+
+do $$
+declare p record;
+begin
+  for p in select policyname from pg_policies
+    where schemaname='public' and tablename='messages'
+  loop execute format('drop policy if exists %I on public.messages',p.policyname); end loop;
+end $$;
+
+create policy "jianliao_messages_select_members"
+on public.messages for select to authenticated
+using (public.jianliao_is_conversation_member(conversation_id));
+
+create policy "jianliao_messages_insert_members"
+on public.messages for insert to authenticated
+with check (
+  sender_id = (select auth.uid())
+  and public.jianliao_is_conversation_member(conversation_id)
+);
+
+create policy "jianliao_messages_update_own"
+on public.messages for update to authenticated
+using (
+  sender_id = (select auth.uid())
+  and public.jianliao_is_conversation_member(conversation_id)
+)
+with check (
+  sender_id = (select auth.uid())
+  and public.jianliao_is_conversation_member(conversation_id)
+);
+
+create policy "jianliao_messages_delete_own"
+on public.messages for delete to authenticated
+using (
+  sender_id = (select auth.uid())
+  and public.jianliao_is_conversation_member(conversation_id)
+);
