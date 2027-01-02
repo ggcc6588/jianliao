@@ -1439,22 +1439,37 @@ function ChatApp({ session }: { session: any }) {
     const value = peopleQuery.trim();
     if (!value) { setPeople([]); return; }
     setPeopleBusy(true); setChatError("");
-    const { data, error } = await supabase.from("profiles").select("id,display_name,avatar_url,bio").ilike("display_name", `%${value}%`).neq("id", userId).limit(20);
-    if (error) { setChatError(error.message); setPeopleBusy(false); return; }
-    const ids = (data ?? []).map((person: any) => person.id);
-    const { data: relations, error: relationError } = ids.length
-      ? await supabase.from("follows").select("follower_id,following_id").or("follower_id.in.(" + ids.join(",") + "),following_id.in.(" + ids.join(",") + ")")
-      : { data: [] as any[], error: null as any };
-    if (relationError) setChatError(relationError.message);
-    const mine = (relations ?? []).filter((row: any) => row.follower_id === userId).map((row: any) => row.following_id);
-    setFollowingIds(current => [...new Set([...current.filter(id => !ids.includes(id)), ...mine])]);
-    setPeople((data ?? []).map((person: any) => ({
-      ...person,
-      isFollowing: mine.includes(person.id),
-      followersCount: (relations ?? []).filter((row: any) => row.following_id === person.id).length,
-      followingCount: (relations ?? []).filter((row: any) => row.follower_id === person.id).length
-    })));
-    setPeopleBusy(false);
+    try {
+      // Nickname substring search, plus exact lookup of the long UUID account ID.
+      const nicknameResult = await supabase.from("profiles")
+        .select("id,display_name,avatar_url,bio").ilike("display_name", `%${value}%`).limit(20);
+      if (nicknameResult.error) throw nicknameResult.error;
+      let matches = nicknameResult.data ?? [];
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (uuidPattern.test(value)) {
+        const idResult = await supabase.from("profiles").select("id,display_name,avatar_url,bio").eq("id", value).maybeSingle();
+        if (idResult.error) throw idResult.error;
+        if (idResult.data && !matches.some((p: any) => p.id === idResult.data.id)) matches = [...matches, idResult.data];
+      }
+      const ids = matches.map((person: any) => person.id);
+      const { data: relations, error: relationError } = ids.length
+        ? await supabase.from("follows").select("follower_id,following_id").or("follower_id.in.(" + ids.join(",") + "),following_id.in.(" + ids.join(",") + ")")
+        : { data: [] as any[], error: null as any };
+      if (relationError) throw relationError;
+      const mine = (relations ?? []).filter((row: any) => row.follower_id === userId).map((row: any) => row.following_id);
+      setFollowingIds(current => [...new Set([...current.filter(id => !ids.includes(id)), ...mine])]);
+      setPeople(matches.map((person: any) => ({
+        ...person,
+        isFollowing: mine.includes(person.id),
+        followersCount: (relations ?? []).filter((row: any) => row.following_id === person.id).length,
+        followingCount: (relations ?? []).filter((row: any) => row.follower_id === person.id).length
+      })));
+      if (!matches.length) setChatError("没有找到匹配的用户。");
+    } catch (error) {
+      setChatError("搜索失败：" + (error instanceof Error ? error.message : "请稍后重试。"));
+    } finally {
+      setPeopleBusy(false);
+    }
   }
 
   async function toggleFollow(person: any) {
@@ -1473,17 +1488,38 @@ function ChatApp({ session }: { session: any }) {
   }
 
   async function openPersonChat(person: any) {
-    const { data: mine } = await supabase.from("conversation_members").select("conversation_id").eq("user_id", userId);
-    const ids = (mine ?? []).map((r: any) => r.conversation_id);
-    if (ids.length) {
-      const { data: shared } = await supabase.from("conversation_members").select("conversation_id").eq("user_id", person.id).in("conversation_id", ids).limit(1);
-      if (shared?.length) { await loadChats(); setActiveId(shared[0].conversation_id); setTab("chat"); setMobileConversation(true); return; }
+    if (!person?.id) { setChatError("用户资料不完整，暂时无法发起聊天。"); return; }
+    if (person.id === userId) { setChatError("这是你自己的账号，不能和自己发起聊天。"); return; }
+    setChatError("");
+    try {
+      const { data: mine, error: mineError } = await supabase.from("conversation_members")
+        .select("conversation_id").eq("user_id", userId);
+      if (mineError) throw mineError;
+      const ids = (mine ?? []).map((r: any) => r.conversation_id);
+      if (ids.length) {
+        const { data: shared, error: sharedError } = await supabase.from("conversation_members")
+          .select("conversation_id").eq("user_id", person.id).in("conversation_id", ids).limit(1);
+        if (sharedError) throw sharedError;
+        if (shared?.length) {
+          await loadChats();
+          setActiveId(shared[0].conversation_id); setTab("chat"); setMobileConversation(true);
+          return;
+        }
+      }
+      const { data: conv, error } = await supabase.from("conversations")
+        .insert({ type: "direct", created_by: userId }).select("id").single();
+      if (error || !conv) throw error ?? new Error("创建聊天失败。");
+      const { error: memberError } = await supabase.from("conversation_members")
+        .insert([{ conversation_id: conv.id, user_id: userId }, { conversation_id: conv.id, user_id: person.id }]);
+      if (memberError) {
+        await supabase.from("conversations").delete().eq("id", conv.id);
+        throw memberError;
+      }
+      await loadChats();
+      setActiveId(conv.id); setTab("chat"); setMobileConversation(true);
+    } catch (error) {
+      setChatError("打开聊天失败：" + (error instanceof Error ? error.message : "请检查好友关系和聊天权限。"));
     }
-    const { data: conv, error } = await supabase.from("conversations").insert({ type: "direct", created_by: userId }).select("id").single();
-    if (error || !conv) { setChatError(error?.message ?? "创建聊天失败"); return; }
-    const { error: memberError } = await supabase.from("conversation_members").insert([{ conversation_id: conv.id, user_id: userId }, { conversation_id: conv.id, user_id: person.id }]);
-    if (memberError) { setChatError(memberError.message); return; }
-    await loadChats(); setActiveId(conv.id); setTab("chat"); setMobileConversation(true);
   }
 
   async function createGroup() {
