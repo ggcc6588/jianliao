@@ -1145,8 +1145,19 @@ function ChatApp({ session }: { session: any }) {
       };
     });
     if (requestId !== loadChatsRequestRef.current) return;
-    setChats(nextChats);
-    setActiveId(current => current && !nextChats.some(c => c.id === current) ? current : (current || nextChats[0]?.id || ""));
+    setChats(current => {
+      // A selected friend conversation must never disappear just because a
+      // background refresh temporarily returns an incomplete membership list.
+      const selectedId = activeIdRef.current;
+      const selectedChat = selectedId ? current.find(chat => chat.id === selectedId) : undefined;
+      if (selectedChat && !nextChats.some(chat => chat.id === selectedId)) {
+        return [selectedChat, ...nextChats];
+      }
+      return nextChats;
+    });
+    setActiveId(current => current && !nextChats.some(c => c.id === current)
+      ? current
+      : (current || nextChats[0]?.id || ""));
     setLoadingChats(false);
     // Load private attachment URLs after the chat list is already visible.
     void Promise.all(attachmentRows.map(async (row: any) => {
