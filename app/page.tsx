@@ -1554,21 +1554,38 @@ function ChatApp({ session }: { session: any }) {
     setChatError("");
     setTab("chat");
     setMobileConversation(true);
-    // A chat is available only after the friend request has been accepted.
-    const { data: mine, error: mineError } = await supabase.from("conversation_members")
-      .select("conversation_id").eq("user_id", userId);
-    if (mineError) { setChatError("打开聊天失败：" + mineError.message); return; }
-    const ids = (mine ?? []).map((row: any) => row.conversation_id);
-    if (!ids.length) { setChatError("好友聊天正在同步，请稍后再试。"); return; }
-    const { data: shared, error: sharedError } = await supabase.from("conversation_members")
-      .select("conversation_id").eq("user_id", person.id).in("conversation_id", ids).limit(1);
-    if (sharedError) { setChatError("打开聊天失败：" + sharedError.message); return; }
-    if (!shared?.length) { setChatError("好友聊天正在同步，请稍后再试。"); return; }
-    const conversationId = shared[0].conversation_id;
-    setActiveId(conversationId);
-    await loadChats();
-    setActiveId(conversationId);
-    setMobileConversation(true);
+    try {
+      // Always resolve a real direct conversation before showing the composer.
+      const { data: mine, error: mineError } = await supabase.from("conversation_members")
+        .select("conversation_id").eq("user_id", userId);
+      if (mineError) throw mineError;
+      const ids = (mine ?? []).map((row: any) => row.conversation_id);
+      let conversationId = "";
+      if (ids.length) {
+        const { data: shared, error: sharedError } = await supabase.from("conversation_members")
+          .select("conversation_id").eq("user_id", person.id).in("conversation_id", ids).limit(1);
+        if (sharedError) throw sharedError;
+        conversationId = shared?.[0]?.conversation_id ?? "";
+      }
+      // Repair older accepted-friend records that never received a conversation.
+      if (!conversationId) {
+        const { data: conversation, error: createError } = await supabase.from("conversations")
+          .insert({ type: "direct", created_by: userId }).select("id").single();
+        if (createError || !conversation) throw createError ?? new Error("无法创建聊天会话。");
+        const { error: memberError } = await supabase.from("conversation_members").insert([
+          { conversation_id: conversation.id, user_id: userId },
+          { conversation_id: conversation.id, user_id: person.id }
+        ]);
+        if (memberError) throw memberError;
+        conversationId = conversation.id;
+      }
+      setActiveId(conversationId);
+      await loadChats();
+      setActiveId(conversationId);
+      setMobileConversation(true);
+    } catch (error) {
+      setChatError("打开聊天失败：" + (error instanceof Error ? error.message : "请稍后重试"));
+    }
   }
 
   async function createGroup() {
