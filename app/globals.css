@@ -129,3 +129,82 @@ html,body{background:#f1f1ef;color:#171819;letter-spacing:-.12px}
 @media(min-width:1100px){.app-shell{grid-template-columns:390px 1fr}.message-area{padding-left:clamp(60px,10vw,180px);padding-right:clamp(60px,10vw,180px)}}
 @media(min-width:701px) and (max-width:1050px){.app-shell{grid-template-columns:310px 1fr}.list-header{padding-left:20px;padding-right:20px}.message-area{padding-left:24px;padding-right:24px}}
 @media(max-width:700px){.list-header{height:84px;padding:18px 18px 12px}.chat-row{height:78px}.conversation-header{height:66px;padding:0 14px}.message-area{padding:20px 14px}.composer{padding:12px 10px}.auth-card{padding:32px 24px}}
+
+
+/* Final responsive system: phone + portrait/landscape tablets + desktop */
+html,body{min-height:100%;background:#f0f0ee;color:#17191c}
+button{transition:background-color .16s ease,border-color .16s ease,color .16s ease}
+.app-shell{width:100%;max-width:1680px;min-height:100dvh;height:100dvh;grid-template-columns:minmax(300px,390px) minmax(0,1fr);border:1px solid #e1e1de}
+.sidebar{min-height:0}
+.conversation{min-height:0}
+.simple-list{overflow-y:auto;min-height:0}
+.simple-list button{min-height:58px;height:auto;padding:12px 10px;line-height:1.45}
+.friend-row{display:flex;align-items:center;gap:10px;min-height:64px;padding:10px 4px;border-bottom:1px solid #e6e6e3}
+.friend-row>span:nth-child(2){flex:1;min-width:0;font-size:13px}
+.friend-row small{display:block;color:#85898e;font-size:11px;margin-top:4px}
+.friend-row button{border:1px solid #d9d9d5;background:transparent;color:#24272b;border-radius:4px;padding:7px 10px;font-size:11px;white-space:nowrap}
+.friend-row button:hover{background:#202328;color:#fff;border-color:#202328}
+.mini-avatar{border-radius:4px;background:#e5e5e1!important;color:#24272b;flex:none}
+.profile-card{overflow-y:auto;min-height:0}
+.profile-card .simple-list button{padding:12px 8px}
+.placeholder .avatar.big{border-radius:4px;background:#202328!important;color:#fff}
+.auth-card{border-radius:4px}
+.auth-logo{border-radius:2px}
+@media (orientation:portrait) and (min-width:701px) and (max-width:1100px){
+ .app-shell{display:block;width:100%;height:100dvh;max-width:900px}
+ .sidebar{width:100%;height:100%;border:0}
+ .conversation{display:none}
+ .conversation.mobile-visible{display:flex;position:fixed;inset:0;z-index:50;width:100%;height:100dvh}
+ .sidebar.mobile-hidden{display:none}
+ .back-button{display:grid}
+ .list-header{height:106px;padding:28px 30px 18px}
+ .list-header h1{font-size:30px}
+ .chat-row{height:94px;padding:14px 26px;gap:16px}
+ .avatar{width:56px;height:56px}
+ .chat-top strong{font-size:16px}
+ .chat-bottom,.chat-top time{font-size:12px}
+ .search{height:50px;margin:10px 24px 18px}
+ .search input{font-size:15px}
+ .bottom-nav{height:88px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+ .bottom-nav button{font-size:12px;gap:6px}
+ .bottom-nav button svg{width:24px;height:24px}
+ .simple-list{padding:22px 26px}
+ .simple-list button{min-height:68px;font-size:15px}
+ .section-caption{font-size:10px;padding-top:22px}
+ .conversation-header{height:84px;padding:0 26px}
+ .conversation-header strong{font-size:17px}
+ .message-area{padding:30px 7vw;gap:24px}
+ .message-line{max-width:78%}
+ .bubble{font-size:15px;padding:14px 18px}
+ .composer{min-height:86px;padding:14px 22px}
+ .composer input{height:50px;font-size:15px}
+ .composer .send-button{width:48px;height:48px}
+ .profile-card{padding:42px 30px}
+ .avatar.big{width:92px;height:92px}
+}
+@media (orientation:landscape) and (min-width:701px) and (max-width:1200px){
+ .app-shell{grid-template-columns:minmax(280px,34vw) minmax(0,1fr);max-width:none}
+ .list-header{padding-left:20px;padding-right:20px}
+ .chat-row{height:82px;padding-left:16px;padding-right:16px}
+ .message-area{padding:24px 28px}
+ .conversation-header{padding:0 20px}
+}
+@media(min-width:1201px){
+ .app-shell{grid-template-columns:410px minmax(0,1fr);max-width:1800px}
+ .list-header{height:108px;padding:28px 30px 18px}
+ .list-header h1{font-size:29px}
+ .chat-row{height:90px;padding:14px 24px}
+ .avatar{width:54px;height:54px}
+ .conversation-header{height:86px;padding:0 34px}
+ .message-area{padding:34px clamp(60px,9vw,170px);gap:24px}
+ .bubble{font-size:15px;padding:14px 18px}
+ .composer{min-height:84px;padding:14px 28px}
+ .composer input{height:48px}
+ .simple-list{padding:24px 28px}
+}
+@media(max-width:700px){
+ .app-shell{width:100%;max-width:none;border:0}
+ .friend-row{gap:7px;flex-wrap:wrap}
+ .friend-row>span:nth-child(2){min-width:120px}
+ .simple-list{padding:14px 16px}
+}
