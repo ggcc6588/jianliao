@@ -698,15 +698,38 @@ function ChatApp({ session }: { session: any }) {
     if (!name.trim() || name.trim().length > 30) { setChatError("公开昵称需为 1 到 30 个字符。"); return; }
     const bio = window.prompt("填写个人简介（可留空）", myProfile?.bio || "");
     if (bio === null) return;
-    const avatarUrl = window.prompt("填写头像图片网址（可留空）", myProfile?.avatar_url || "");
-    if (avatarUrl === null) return;
-    const updates = { display_name: name.trim(), bio: bio.trim(), avatar_url: avatarUrl.trim() || null };
-    const { data, error } = await supabase.from("profiles").update(updates).eq("id", userId)
-      .select("id,display_name,bio,avatar_url").maybeSingle();
-    if (error) { setChatError(error.message); return; }
-    if (!data) { setChatError("资料没有更新成功，请检查个人资料表的更新权限。"); return; }
-    setMyProfile(data);
-    setChatError("个人资料已更新。");
+
+    const saveProfile = async (avatarUrl: string | null | undefined) => {
+      const updates: { display_name: string; bio: string; avatar_url?: string | null } = {
+        display_name: name.trim(), bio: bio.trim()
+      };
+      if (avatarUrl !== undefined) updates.avatar_url = avatarUrl;
+      const { data, error } = await supabase.from("profiles").update(updates).eq("id", userId)
+        .select("id,display_name,bio,avatar_url").maybeSingle();
+      if (error) { setChatError("资料保存失败：" + error.message); return; }
+      if (!data) { setChatError("资料没有更新成功，请检查个人资料表的更新权限。"); return; }
+      setMyProfile(data);
+      setChatError("个人资料已更新。");
+    };
+
+    const picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = "image/jpeg,image/png,image/webp,image/gif";
+    picker.onchange = async () => {
+      const file = picker.files?.[0];
+      if (!file) { await saveProfile(undefined); return; }
+      if (file.size > 5 * 1024 * 1024) { setChatError("头像不能超过 5 MB。"); return; }
+      if (!file.type.startsWith("image/")) { setChatError("请选择图片文件。"); return; }
+      const extension = file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+      const path = "avatars/" + userId + "/" + Date.now() + "." + extension;
+      const { error: uploadError } = await supabase.storage.from("post-images").upload(path, file, {
+        contentType: file.type, upsert: true
+      });
+      if (uploadError) { setChatError("头像上传失败：" + uploadError.message); return; }
+      const { data: publicUrl } = supabase.storage.from("post-images").getPublicUrl(path);
+      await saveProfile(publicUrl.publicUrl);
+    };
+    picker.click();
   }
 
   async function loadPosts() {
