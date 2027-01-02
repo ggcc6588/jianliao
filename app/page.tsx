@@ -8,7 +8,7 @@ type Message = { id: string; text: string; type: string; replyTo?: string | null
 type Chat = { id: string; name: string; avatar: string; avatar_url: string | null; color: string; preview: string; time: string; type: string; created_by: string | null; messages: Message[] };
 
 const tabs = [
-  { key: "chat", label: "微信", Icon: MessageCircle },
+  { key: "chat", label: "消息", Icon: MessageCircle },
   { key: "contacts", label: "通讯录", Icon: Users },
   { key: "discover", label: "发现", Icon: Compass },
   { key: "me", label: "我的", Icon: UserRound }
@@ -67,14 +67,14 @@ export default function Home() {
     }
   }
 
-  if (authLoading) return <main className="auth-screen"><div className="auth-card"><div className="auth-logo">简</div><p>正在连接简聊…</p></div></main>;
+  if (authLoading) return <main className="auth-screen"><div className="auth-card"><div className="auth-logo" aria-label="简聊标志">◉</div><p>正在连接简聊…</p></div></main>;
 
   if (!session) return (
     <main className="auth-screen">
       <form className="auth-card" onSubmit={submitAuth}>
         <div className="auth-logo">简</div>
         <h1>欢迎使用简聊</h1>
-        <p className="auth-subtitle">简单、轻快地和朋友保持联系</p>
+        <p className="auth-subtitle">让每一次连接，都简洁而自在</p>
         <div className="auth-switch">
           <button type="button" className={authMode === "login" ? "chosen" : ""} onClick={() => { setAuthMode("login"); setAuthError(""); setAuthNotice(""); }}>登录</button>
           <button type="button" className={authMode === "signup" ? "chosen" : ""} onClick={() => { setAuthMode("signup"); setAuthError(""); setAuthNotice(""); }}>注册</button>
