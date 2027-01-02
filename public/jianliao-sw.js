@@ -4,8 +4,8 @@ self.addEventListener("push", event => {
   const title = payload.title || "简聊";
   const options = {
     body: payload.body || "你收到了一条新消息",
-    icon: "/jianliao/icon-192.png",
-    badge: "/jianliao/icon-192.png",
+    icon: "/jianliao/jianliao-icon.svg",
+    badge: "/jianliao/jianliao-icon.svg",
     data: { url: payload.url || "/jianliao/" }
   };
   event.waitUntil(self.registration.showNotification(title, options));
