@@ -536,27 +536,17 @@ html,body{background:#000!important;color:#f5f5f5!important}
 }
 
 
-/* High-contrast composer controls: clear black/white buttons in both themes. */
+/* Composer actions: solid black controls, never translucent. */
 .composer>button{
-  flex:0 0 42px!important;
-  width:42px!important;
-  height:42px!important;
-  min-width:42px!important;
-  display:inline-flex!important;
-  align-items:center!important;
-  justify-content:center!important;
-  background:#fff!important;
-  color:#000!important;
-  border:2px solid #000!important;
-  border-radius:8px!important;
-  opacity:1!important;
-  box-shadow:none!important;
+  flex:0 0 42px!important;width:42px!important;height:42px!important;min-width:42px!important;
+  display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  background:#000!important;color:#fff!important;border:2px solid #fff!important;
+  border-radius:8px!important;opacity:1!important;filter:none!important;box-shadow:none!important;
 }
-.composer>button svg{width:21px!important;height:21px!important;stroke:#000!important;stroke-width:2.5!important;opacity:1!important}
-.composer>button:disabled{background:#fff!important;color:#000!important;opacity:1!important;filter:none!important}
-.composer>button:disabled svg{stroke:#000!important}
-.theme-dark .composer>button{background:#fff!important;color:#000!important;border-color:#fff!important}
-.theme-dark .composer>button svg{stroke:#000!important}
-.theme-light .composer>button{background:#000!important;color:#fff!important;border-color:#000!important}
-.theme-light .composer>button svg{stroke:#fff!important}
-.composer .send-button{opacity:1!important;filter:none!important}
+.composer>button svg{width:21px!important;height:21px!important;stroke:#fff!important;stroke-width:2.6!important;opacity:1!important}
+.composer>button:disabled{background:#000!important;color:#fff!important;opacity:1!important;filter:none!important}
+.composer>button:disabled svg{stroke:#fff!important;opacity:1!important}
+.composer>button:active{background:#111!important;transform:scale(.97)}
+.composer .send-button{background:#000!important;color:#fff!important;border:2px solid #fff!important;opacity:1!important;filter:none!important}
+.theme-light .composer>button,.theme-dark .composer>button{background:#000!important;color:#fff!important;border-color:#fff!important}
+.theme-light .composer>button svg,.theme-dark .composer>button svg{stroke:#fff!important}
