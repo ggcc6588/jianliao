@@ -334,3 +334,49 @@ html,body{background:#000!important;color:#f4f4f4!important}
 .splash-eye{filter:none!important}
 .auth-screen{background:#000!important}
 @media(max-width:700px){.chat-row,.friend-chat-row{min-height:74px;padding:12px 15px}.chat-list{position:relative;z-index:1;overflow-y:auto;touch-action:pan-y}.sidebar{background:#050505!important}}
+
+
+/* Pure black, restrained monochrome finish — remove layered gradients and decorative color casts. */
+html,body{background:#000!important;color:#f4f4f4}
+.app-shell,.theme-dark{background:#000!important;color:#f2f2f2!important;box-shadow:none!important;border-color:#202020!important}
+.sidebar,.theme-dark .sidebar{background:#050505!important;border-color:#202020!important}
+.conversation,.theme-dark .conversation{background:#000!important}
+.conversation-header,.theme-dark .conversation-header,.composer,.theme-dark .composer,.bottom-nav,.theme-dark .bottom-nav{background:#050505!important;border-color:#202020!important}
+.list-header h1,.theme-dark .list-header h1,.chat-top strong,.theme-dark .chat-top strong,.conversation-header strong,.theme-dark .conversation-header strong{color:#f5f5f5!important}
+.search,.theme-dark .search,.icon-button,.theme-dark .icon-button,.composer input,.theme-dark .composer input{background:#111!important;border:1px solid #262626!important;color:#e8e8e8!important;border-radius:3px!important}
+.chat-row:hover,.chat-row.selected,.theme-dark .chat-row:hover,.theme-dark .chat-row.selected{background:#101010!important}
+.chat-meta,.theme-dark .chat-meta{border-color:#202020!important}
+.avatar,.mini-avatar,.theme-dark .avatar,.theme-dark .mini-avatar{background:#171717!important;color:#f4f4f4!important;border:1px solid #292929}
+.bottom-nav{border-top:1px solid #242424!important}
+.bottom-nav button.active{color:#fff!important}
+.message-area{background:#000!important}
+.bubble,.theme-dark .bubble{background:#111!important;border:1px solid #292929!important;color:#f2f2f2!important;box-shadow:none!important;border-radius:3px 9px 9px 9px!important}
+.mine .bubble,.theme-dark .mine .bubble{background:#ededed!important;color:#090909!important;border-color:#ededed!important;border-radius:9px 3px 9px 9px!important}
+.date-pill,.theme-dark .date-pill{background:#171717!important;color:#aaa!important}
+.composer .send-button,.theme-dark .composer .send-button{background:#eee!important;color:#050505!important;border:1px solid #eee!important}
+.simple-list button,.theme-dark .simple-list button,.friend-row,.theme-dark .friend-row{background:transparent!important;color:#eee!important;border-color:#242424!important}
+.simple-list button:hover{background:#101010!important}
+.friend-row button{background:#111!important;color:#eee!important;border-color:#303030!important}
+.contact-friend,.simple-list button.contact-friend{background:#0b0b0b!important;border-color:#292929!important}
+.auth-screen{background:#000!important}
+.auth-card{background:#080808!important;color:#f2f2f2!important;border:1px solid #292929!important;box-shadow:none!important}
+.auth-card h1,.auth-label{color:#f2f2f2!important}
+.auth-subtitle,.auth-footnote{color:#929292!important}
+.auth-input{background:#111!important;color:#fff!important;border-color:#303030!important}
+.auth-switch{background:#111!important}
+.auth-switch button.chosen{background:#292929!important;color:#fff!important}
+.auth-submit{background:#eee!important;color:#050505!important}
+.splash-screen{background:#000!important;color:#fff!important}
+.splash-stars{background:none!important;animation:none!important}
+.splash-eye{filter:none!important}
+.moments-feed{background:#000!important;color:#f2f2f2!important}
+.moments-cover{background:#050505!important;border-color:#242424!important}
+.moments-cover:after{background:none!important}
+.moments-cover-copy span,.moments-cover-copy small{color:#999!important}
+.moments-cover-avatar{background:#171717!important;border-color:#000!important}
+.moments-toolbar{background:#050505!important;border-color:#242424!important}
+.moments-toolbar button{background:#111!important;border-color:#333!important;color:#eee!important}
+.moments-toolbar .moments-publish{background:#eee!important;color:#050505!important;border-color:#eee!important}
+.moments-feed .moment-card{background:#050505!important;border-color:#242424!important}
+.moments-feed .moment-card p{color:#e8e8e8!important}
+.moments-feed .moment-card>div:last-child{background:#101010!important;border-color:#292929!important;color:#ddd!important}
