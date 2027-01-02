@@ -18,7 +18,7 @@ export default function Home() {
   const [session, setSession] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [splashDone, setSplashDone] = useState(false);
-  useEffect(() => { const timer = window.setTimeout(() => setSplashDone(true), 2600); return () => window.clearTimeout(timer); }, []);
+  useEffect(() => { const timer = window.setTimeout(() => setSplashDone(true), 3200); return () => window.clearTimeout(timer); }, []);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [nickname, setNickname] = useState("");
   const [password, setPassword] = useState("");
@@ -69,7 +69,7 @@ export default function Home() {
     }
   }
 
-  if (!splashDone) return <main className="splash-screen"><div className="splash-stars"/><div className="splash-core"><div className="splash-eye"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M52 256C105 171 174 128 256 128s151 43 204 128c-53 85-122 128-204 128S105 341 52 256Z" fill="none" stroke="currentColor" strokeWidth="22"/><circle cx="256" cy="256" r="66" fill="currentColor"/></svg></div><div className="splash-word">简聊</div><div className="splash-sub">连接 · 从这里开始</div></div><div className="splash-progress"><span/></div></main>;
+  if (!splashDone) return <main className="splash-screen"><div className="splash-stars"/><div className="splash-core"><div className="splash-eye"><span className="splash-orbit splash-orbit-one"/><span className="splash-orbit splash-orbit-two"/><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M52 256C105 171 174 128 256 128s151 43 204 128c-53 85-122 128-204 128S105 341 52 256Z" fill="none" stroke="currentColor" strokeWidth="22"/><circle cx="256" cy="256" r="66" fill="currentColor"/></svg></div><div className="splash-word">简聊</div><div className="splash-sub">连接 · 从这里开始</div></div><div className="splash-progress"><span/></div></main>;
 
   if (authLoading) return <main className="auth-screen"><div className="auth-card"><div className="auth-logo" aria-label="简聊标志">◉</div><p>正在连接简聊…</p></div></main>;
 
@@ -936,11 +936,22 @@ function ChatApp({ session }: { session: any }) {
   async function addPostComment(post: any) {
     const content = window.prompt("写下评论");
     if (content === null) return;
-    if (!content.trim()) { setChatError("评论内容不能为空。"); return; }
+    const trimmed = content.trim();
+    if (!trimmed) { setChatError("评论内容不能为空。"); return; }
+    if (trimmed.length > 2000) { setChatError("评论不能超过 2000 个字符。"); return; }
+    setChatError("");
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+    if (authError || !authData.user || authData.user.id !== userId) {
+      setChatError("登录状态已失效，请重新登录后评论。");
+      return;
+    }
     const { error } = await supabase.from("post_comments").insert({
-      post_id: post.id, user_id: userId, content: content.trim()
+      post_id: post.id, user_id: authData.user.id, content: trimmed
     });
-    if (error) { setChatError(error.message); return; }
+    if (error) {
+      setChatError("评论发送失败：" + error.message);
+      return;
+    }
     await loadPosts();
     setChatError("评论已发表。");
   }
@@ -1684,7 +1695,7 @@ function ChatApp({ session }: { session: any }) {
           <label className="search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索好友或聊天内容"/></label>
           <div className="chat-list">
             {loadingChats && <div className="empty">正在加载真实聊天…</div>}
-            {!loadingChats && visibleChats.map(chat => <button key={chat.id} className={`chat-row ${activeId === chat.id ? "selected" : ""}`} onClick={() => { const keyword = query.trim().toLowerCase(); const match = keyword ? chat.messages.find(message => !message.recalled && message.text.toLowerCase().includes(keyword)) : null; setSearchJumpId(match?.id ?? null); setActiveId(chat.id); setUnreadCounts(current => ({ ...current, [chat.id]: 0 })); setMobileConversation(true); }}>
+            {!loadingChats && visibleChats.map(chat => <button type="button" key={chat.id} className={`chat-row ${activeId === chat.id ? "selected" : ""}`} onClick={(event) => { event.preventDefault(); const keyword = query.trim().toLowerCase(); const match = keyword ? chat.messages.find(message => !message.recalled && message.text.toLowerCase().includes(keyword)) : null; setTab("chat"); setSearchJumpId(match?.id ?? null); setActiveId(chat.id); setUnreadCounts(current => ({ ...current, [chat.id]: 0 })); setMobileConversation(true); }}>
               <div className="avatar" style={{ background: chat.color }}>{chat.avatar_url ? <img src={chat.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : chat.avatar}</div>
               <div className="chat-meta"><div className="chat-top"><strong>{pinnedChatIds.includes(chat.id) && <span style={{color:"#07a45b",fontSize:12,marginRight:5}}>📌</span>}{chat.name}</strong><span style={{display:"flex",alignItems:"center",gap:8}}><span role="button" tabIndex={0} title={pinnedChatIds.includes(chat.id) ? "取消置顶" : "置顶聊天"} onClick={event => { event.stopPropagation(); toggleChatPin(chat.id); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); toggleChatPin(chat.id); } }} style={{fontSize:11,color:pinnedChatIds.includes(chat.id) ? "#07a45b" : "#89938d",padding:"3px 4px"}}>{pinnedChatIds.includes(chat.id) ? "取消置顶" : "置顶"}</span><span role="button" tabIndex={0} title={mutedChatIds.includes(chat.id) ? "取消免打扰" : "开启免打扰"} onClick={event => { event.stopPropagation(); toggleChatMute(chat.id); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); toggleChatMute(chat.id); } }} style={{fontSize:11,color:mutedChatIds.includes(chat.id) ? "#07a45b" : "#89938d",padding:"3px 4px"}}>{mutedChatIds.includes(chat.id) ? "🔕" : "免打扰"}</span>{!mutedChatIds.includes(chat.id) && (unreadCounts[chat.id] ?? 0) > 0 && <span style={{minWidth:18,height:18,padding:"0 5px",borderRadius:10,background:"#e5484d",color:"#fff",fontSize:11,lineHeight:"18px",textAlign:"center"}}>{(unreadCounts[chat.id] ?? 0) > 99 ? "99+" : unreadCounts[chat.id]}</span>}<time>{chat.time}</time></span></div><div className="chat-bottom"><span>{query.trim() && !chat.name.toLowerCase().includes(query.trim().toLowerCase()) ? `匹配到 ${chat.messages.filter(message => !message.recalled && message.text.toLowerCase().includes(query.trim().toLowerCase())).length} 条聊天记录` : chat.preview}</span></div></div>
             </button>)}
