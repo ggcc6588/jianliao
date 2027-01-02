@@ -875,6 +875,16 @@ function ChatApp({ session }: { session: any }) {
     setChatError("动态发布成功。");
   }
 
+
+  async function deletePost(post: any) {
+    if (post.user_id !== userId) return;
+    if (!window.confirm("确定删除这条动态吗？删除后无法恢复。")) return;
+    const { error } = await supabase.from("posts").delete().eq("id", post.id).eq("user_id", userId);
+    if (error) { setChatError("删除动态失败：" + error.message); return; }
+    setPosts(current => current.filter(item => item.id !== post.id));
+    setChatError("动态已删除。");
+  }
+
   async function togglePostLike(post: any) {
     const mine = (post.likes ?? []).some((like: any) => like.user_id === userId);
     const result = mine
@@ -1637,7 +1647,7 @@ function ChatApp({ session }: { session: any }) {
           {posts.map(post=><article key={post.id} style={{padding:"16px",borderBottom:"1px solid #eef0f2"}}>
             <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
               <div className="mini-avatar">{(post.author?.display_name || "简").slice(0,1)}</div>
-              <div><strong>{post.author?.display_name || "简聊用户"}</strong><div style={{fontSize:12,color:"#999"}}>{post.visibility === "public" ? "公开动态" : post.visibility === "followers" ? "仅关注者可见" : post.visibility === "friends" ? "仅好友可见" : post.visibility === "private" ? "仅自己可见" : "简聊动态"}</div></div>
+              <div style={{flex:1,minWidth:0}}><strong>{post.author?.display_name || "简聊用户"}</strong><div style={{fontSize:12,color:"#999"}}>{post.visibility === "public" ? "公开动态" : post.visibility === "followers" ? "仅关注者可见" : post.visibility === "friends" ? "仅好友可见" : post.visibility === "private" ? "仅自己可见" : "简聊动态"}</div></div>{post.user_id === userId && <button onClick={()=>deletePost(post)} style={{border:0,background:"transparent",color:"#9a6262",fontSize:12,padding:"6px 2px"}}>删除</button>}
             </div>
             {post.content && <p style={{margin:"0 0 8px",lineHeight:1.7,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{post.content}</p>}
             {post.images?.length > 0 && <div style={{display:"grid",gridTemplateColumns:post.images.length===1?"minmax(0,1fr)":"repeat(3,minmax(0,1fr))",gap:5,marginBottom:12,maxWidth:post.images.length===1?360:420}}>
