@@ -1625,6 +1625,7 @@ function ChatApp({ session }: { session: any }) {
       // Insert a local conversation immediately so the chat window has a
       // valid active object even before the full message-list refresh completes.
       setChats(current => [fallbackChat, ...current.filter(chat => chat.id !== conversationId)]);
+      activeIdRef.current = conversationId;
       setActiveId(conversationId);
       setMobileConversation(true);
       void loadChats();
