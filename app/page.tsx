@@ -18,7 +18,7 @@ export default function Home() {
   const [session, setSession] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [splashDone, setSplashDone] = useState(false);
-  useEffect(() => { const timer = window.setTimeout(() => setSplashDone(true), 3200); return () => window.clearTimeout(timer); }, []);
+  useEffect(() => { const timer = window.setTimeout(() => setSplashDone(true), 650); return () => window.clearTimeout(timer); }, []);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [nickname, setNickname] = useState("");
   const [password, setPassword] = useState("");
@@ -721,6 +721,29 @@ function ChatApp({ session }: { session: any }) {
     }
   }
 
+  async function chooseProfileAvatar() {
+    const picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = "image/jpeg,image/png,image/webp,image/gif";
+    picker.onchange = async () => {
+      const file = picker.files?.[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) { setChatError("头像不能超过 5 MB。"); return; }
+      if (!file.type.startsWith("image/")) { setChatError("请选择图片文件。"); return; }
+      const extension = file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+      const path = "avatars/" + userId + "/" + Date.now() + "." + extension;
+      const { error: uploadError } = await supabase.storage.from("post-images").upload(path, file, { contentType: file.type, upsert: true });
+      if (uploadError) { setChatError("头像上传失败：" + uploadError.message); return; }
+      const { data: publicUrl } = supabase.storage.from("post-images").getPublicUrl(path);
+      const { data, error } = await supabase.from("profiles").update({ avatar_url: publicUrl.publicUrl }).eq("id", userId)
+        .select("id,display_name,bio,avatar_url").maybeSingle();
+      if (error || !data) { setChatError("头像保存失败：" + (error?.message || "请检查个人资料权限。")); return; }
+      setMyProfile(data);
+      setChatError("头像已更新。");
+    };
+    picker.click();
+  }
+
   async function editProfile() {
     const currentName = myProfile?.display_name || session.user.user_metadata?.nickname || "";
     const name = window.prompt("设置公开昵称（不会改变登录时使用的昵称）", currentName);
@@ -1085,13 +1108,7 @@ function ChatApp({ session }: { session: any }) {
     const attachmentRows = (rows ?? []).filter((row: any) =>
       (row.message_type === "image" || row.message_type === "voice" || row.message_type === "file") && row.content
     );
-    const signedResults = await Promise.all(attachmentRows.map(async (row: any) => {
-      const { data: signed } = await supabase.storage.from("post-images").createSignedUrl(
-        row.content, 60 * 60, row.message_type === "file" ? { download: true } : undefined
-      );
-      return { id: row.id, url: signed?.signedUrl };
-    }));
-    signedResults.forEach(result => { if (result.url) imageUrls.set(result.id, result.url); });
+
     const nextChats: Chat[] = (conversations ?? []).map((conv: any) => {
       const members = (memberRows ?? []).filter((m: any) => m.conversation_id === conv.id && m.user_id !== userId);
       const peer = profileMap.get(members[0]?.user_id) as any;
@@ -1104,7 +1121,7 @@ function ChatApp({ session }: { session: any }) {
         preview: last ? (last.recalled_at ? "消息已撤回" : last.message_type === "image" ? "[图片]" : last.message_type === "voice" ? "[语音]" : last.message_type === "file" ? "[文件]" : last.message_type === "forward" ? "[聊天记录]" : last.content || "新消息") : "开始聊天吧",
         time: last ? new Date(last.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : "",
         messages: msgs.map((m: any) => ({
-          id: m.id, text: m.deleted_at ? "这条消息已删除" : m.recalled_at ? "消息已撤回" : ((m.message_type === "image" || m.message_type === "voice" || m.message_type === "file" || m.message_type === "forward") ? (imageUrls.get(m.id) ?? m.content ?? "") : (m.content ?? "")),
+          id: m.id, text: m.deleted_at ? "这条消息已删除" : m.recalled_at ? "消息已撤回" : ((m.message_type === "image" || m.message_type === "voice" || m.message_type === "file" || m.message_type === "forward") ? (imageUrls.get(m.id) ?? "") : (m.content ?? "")),
           type: m.message_type ?? "text",
           replyTo: m.reply_to ?? null,
           fileName: m.message_type === "file" ? decodeURIComponent((m.content ?? "").split("/").pop()?.replace(/^file-[0-9a-f-]{36}-/, "") ?? "") : undefined,
@@ -1121,6 +1138,20 @@ function ChatApp({ session }: { session: any }) {
     setChats(nextChats);
     setActiveId(current => nextChats.some(c => c.id === current) ? current : (nextChats[0]?.id ?? ""));
     setLoadingChats(false);
+    // Load private attachment URLs after the chat list is already visible.
+    void Promise.all(attachmentRows.map(async (row: any) => {
+      const { data: signed } = await supabase.storage.from("post-images").createSignedUrl(
+        row.content, 60 * 60, row.message_type === "file" ? { download: true } : undefined
+      );
+      return { id: row.id, url: signed?.signedUrl };
+    })).then(results => {
+      const urls = new Map(results.filter(item => item.url).map(item => [item.id, item.url as string]));
+      if (!urls.size) return;
+      setChats(current => current.map(chat => ({
+        ...chat,
+        messages: chat.messages.map(message => urls.has(message.id) ? { ...message, text: urls.get(message.id)! } : message)
+      })));
+    }).catch(() => {});
   }
 
   useEffect(() => {
@@ -1742,7 +1773,7 @@ function ChatApp({ session }: { session: any }) {
             </div>}
           </article>)}
         </section>}
-        {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div style={{display:"flex",justifyContent:"center",gap:34,margin:"14px 0 18px"}}><button onClick={()=>openFollowList("following")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.following}</strong><div style={{fontSize:12,color:"#8a9299"}}>关注</div></button><button onClick={()=>openFollowList("followers")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.followers}</strong><div style={{fontSize:12,color:"#8a9299"}}>粉丝</div></button></div>{followListType && <div style={{margin:"0 16px 16px",padding:12,borderRadius:12,background:"#f7f8f9"}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}><strong>{followListType==="following"?"我的关注":"我的粉丝"}</strong><button onClick={()=>setFollowListType(null)} style={{border:0,background:"transparent",color:"#667085"}}>关闭</button></div>{followListBusy ? <div className="empty">正在加载…</div> : followList.length===0 ? <div className="empty">暂时没有{followListType==="following"?"关注的人":"粉丝"}</div> : followList.map((person:any)=><div key={person.id} className="friend-row"><span className="mini-avatar">{(person.display_name||"简").slice(0,1)}</span><span>{person.display_name||"简聊用户"}{person.bio ? <small>　{person.bio}</small> : null}</span><button onClick={()=>openPersonChat(person)}>发消息</button></div>)}</div>}{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={()=>setTheme(current => current === "dark" ? "light" : "dark")}>{theme === "dark" ? "☀　切换日间模式" : "☾　切换夜间模式"} <ChevronRight/></button><button onClick={()=>setShowFavorites(true)}>★　我的收藏 <ChevronRight/></button><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button onClick={exportChatBackup}>↓　备份聊天记录 <ChevronRight/></button><button onClick={()=>backupFileInput.current?.click()}>↑　恢复聊天记录 <ChevronRight/></button><input ref={backupFileInput} type="file" accept="application/json,.json" hidden onChange={event=>{const file=event.target.files?.[0];if(file) importChatBackup(file);}}/><button onClick={enablePushNotifications}><Bell/>　开启消息通知 <ChevronRight/></button><button onClick={disablePushNotifications}><Bell/>　关闭这台设备的消息通知 <ChevronRight/></button><button onClick={()=>{setShowSecurity(true);setSecurityMessage("");}}><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
+        {tab === "me" && <section className="profile-card"><div className="avatar big">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"inherit"}}/> : (myProfile?.display_name || "简").slice(0,1)}</div><button type="button" onClick={chooseProfileAvatar} style={{marginTop:10,padding:"8px 14px",border:"1px solid #777",background:"transparent",color:"inherit",borderRadius:4,fontSize:12}}>更换头像</button><h2>{myProfile?.display_name || session.user.user_metadata?.nickname || "简聊用户"}</h2><p>账号：{session.user.user_metadata?.nickname ?? "已登录"}</p><div style={{display:"flex",justifyContent:"center",gap:34,margin:"14px 0 18px"}}><button onClick={()=>openFollowList("following")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.following}</strong><div style={{fontSize:12,color:"#8a9299"}}>关注</div></button><button onClick={()=>openFollowList("followers")} style={{textAlign:"center",border:0,background:"transparent",padding:4}}><strong style={{fontSize:20}}>{myFollowStats.followers}</strong><div style={{fontSize:12,color:"#8a9299"}}>粉丝</div></button></div>{followListType && <div style={{margin:"0 16px 16px",padding:12,borderRadius:12,background:"#f7f8f9"}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}><strong>{followListType==="following"?"我的关注":"我的粉丝"}</strong><button onClick={()=>setFollowListType(null)} style={{border:0,background:"transparent",color:"#667085"}}>关闭</button></div>{followListBusy ? <div className="empty">正在加载…</div> : followList.length===0 ? <div className="empty">暂时没有{followListType==="following"?"关注的人":"粉丝"}</div> : followList.map((person:any)=><div key={person.id} className="friend-row"><span className="mini-avatar">{(person.display_name||"简").slice(0,1)}</span><span>{person.display_name||"简聊用户"}{person.bio ? <small>　{person.bio}</small> : null}</span><button onClick={()=>openPersonChat(person)}>发消息</button></div>)}</div>}{myProfile?.bio && <p>{myProfile.bio}</p>}<div className="simple-list"><button onClick={()=>setTheme(current => current === "dark" ? "light" : "dark")}>{theme === "dark" ? "☀　切换日间模式" : "☾　切换夜间模式"} <ChevronRight/></button><button onClick={()=>setShowFavorites(true)}>★　我的收藏 <ChevronRight/></button><button onClick={editProfile}><UserRound/>　编辑个人资料 <ChevronRight/></button><button onClick={exportChatBackup}>↓　备份聊天记录 <ChevronRight/></button><button onClick={()=>backupFileInput.current?.click()}>↑　恢复聊天记录 <ChevronRight/></button><input ref={backupFileInput} type="file" accept="application/json,.json" hidden onChange={event=>{const file=event.target.files?.[0];if(file) importChatBackup(file);}}/><button onClick={enablePushNotifications}><Bell/>　开启消息通知 <ChevronRight/></button><button onClick={disablePushNotifications}><Bell/>　关闭这台设备的消息通知 <ChevronRight/></button><button onClick={()=>{setShowSecurity(true);setSecurityMessage("");}}><Shield/>　账号与安全 <ChevronRight/></button><button onClick={signOut}><LogOut/>　退出登录 <ChevronRight/></button></div></section>}
         {postImageViewer && <div onClick={()=>setPostImageViewer(null)} style={{position:"fixed",inset:0,zIndex:180,background:"#08090bed",display:"flex",alignItems:"center",justifyContent:"center",padding:12}}><button onClick={()=>setPostImageViewer(null)} aria-label="关闭大图" style={{position:"absolute",top:18,right:20,border:0,background:"#ffffff22",color:"#fff",borderRadius:20,width:38,height:38,fontSize:24}}>×</button><img src={postImageViewer} alt="动态大图" onClick={event=>event.stopPropagation()} style={{maxWidth:"100%",maxHeight:"88vh",objectFit:"contain",borderRadius:8}}/></div>}
         {showFavorites && <div onClick={()=>setShowFavorites(false)} style={{position:"fixed",inset:0,zIndex:120,background:"#0008",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}><div onClick={event=>event.stopPropagation()} style={{width:"min(480px,100%)",maxHeight:"82vh",background:"#fff",borderRadius:16,display:"flex",flexDirection:"column",overflow:"hidden"}}><div style={{padding:15,borderBottom:"1px solid #eee",display:"flex",justifyContent:"space-between",alignItems:"center"}}><strong>我的收藏</strong><button onClick={()=>setShowFavorites(false)} style={{border:0,background:"transparent",fontSize:20}}>×</button></div><div style={{padding:14,overflowY:"auto"}}>{chats.flatMap(chat=>chat.messages.filter(message=>favoriteMessageIds.includes(message.id)).map(message=>({chat,message}))).length===0 ? <div className="empty">还没有收藏的消息</div> : chats.flatMap(chat=>chat.messages.filter(message=>favoriteMessageIds.includes(message.id)).map(message=>({chat,message}))).map(({chat,message})=><div key={message.id} style={{padding:"10px 4px",borderBottom:"1px solid #f0f1f2"}}><div style={{fontSize:11,color:"#8a9299",marginBottom:5}}>{chat.name} · {message.time}</div><div style={{fontSize:14,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{message.deleted?"这条消息已删除":message.recalled?"消息已撤回":message.type==="image"?"[图片]":message.type==="voice"?"[语音]":message.type==="file"?"[文件]":message.text}</div><div style={{display:"flex",justifyContent:"flex-end",gap:10,marginTop:7}}><button onClick={()=>{setTab("chat");setActiveId(chat.id);setMobileConversation(true);setShowFavorites(false);setSearchJumpId(message.id);}} style={{border:0,background:"transparent",color:"#168b56",fontSize:12}}>查看原消息</button><button onClick={()=>toggleMessageFavorite(message.id)} style={{border:0,background:"transparent",color:"#87918b",fontSize:12}}>取消收藏</button></div></div>)}</div></div></div>}{showSecurity && <div onClick={()=>setShowSecurity(false)} style={{position:"fixed",inset:0,zIndex:130,background:"#0008",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}><div onClick={event=>event.stopPropagation()} style={{width:"min(420px,100%)",background:"var(--panel,#fff)",color:"var(--text,#202522)",borderRadius:16,padding:20,boxShadow:"0 18px 60px #0003"}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}><strong>账号与安全</strong><button onClick={()=>setShowSecurity(false)} style={{border:0,background:"transparent",fontSize:22}}>×</button></div><div style={{fontSize:13,color:"var(--muted,#7b8580)",marginBottom:14}}>修改当前账号的登录密码</div><input type="password" autoComplete="new-password" placeholder="输入新密码（至少 6 位）" value={newPassword} onChange={event=>setNewPassword(event.target.value)} style={{width:"100%",boxSizing:"border-box",padding:12,border:"1px solid var(--line,#e5e8e6)",borderRadius:10,marginBottom:10,background:"transparent",color:"inherit"}}/><input type="password" autoComplete="new-password" placeholder="再次输入新密码" value={confirmPassword} onChange={event=>setConfirmPassword(event.target.value)} style={{width:"100%",boxSizing:"border-box",padding:12,border:"1px solid var(--line,#e5e8e6)",borderRadius:10,background:"transparent",color:"inherit"}}/>{securityMessage && <div style={{fontSize:13,marginTop:10,color:securityMessage.includes("成功")?"#168b56":"#c34b4b"}}>{securityMessage}</div>}<button disabled={securityBusy} onClick={updateAccountPassword} style={{width:"100%",marginTop:16,padding:12,border:0,borderRadius:10,background:"#202923",color:"#fff",fontWeight:600}}>{securityBusy?"正在保存…":"确认修改密码"}</button><button disabled={securityBusy} onClick={signOutAllDevices} style={{width:"100%",marginTop:10,padding:12,border:"1px solid #d7aaa5",borderRadius:10,background:"transparent",color:"#b34b43",fontWeight:600}}>退出所有设备</button></div></div>}<nav className="bottom-nav">{tabs.map(({key,label,Icon})=><button key={key} className={tab===key?"active":""} onClick={()=>{setTab(key);setMobileConversation(false);}}><Icon size={21}/><span>{label}</span></button>)}</nav>
       </aside>
