@@ -299,3 +299,38 @@ button,[role="button"],input{touch-action:manipulation}
 .moments-feed .moment-card>div:last-child{border-color:#2c333a!important;background:#171c21!important;color:#d8dde2}
 .moments-feed .moment-card button{color:#c5ccd3!important}
 @media(max-width:700px){.moments-cover{height:205px}.moments-toolbar{padding:10px 12px;gap:6px}.moments-toolbar button{padding:0 10px}.moments-feed .moment-card{padding:16px 14px}}
+
+
+/* 2027-01-02: true-black interface and reliable chat-row hit targets */
+html,body{background:#000!important;color:#f4f4f4!important}
+.app-shell{background:#050505!important;border-color:#181818!important;box-shadow:none!important}
+.sidebar,.list-header,.conversation-header,.composer,.bottom-nav{background:#050505!important;border-color:#191919!important}
+.conversation,.chat-list{background:#080808!important}
+.chat-row,.friend-chat-row{position:relative;z-index:2;display:flex;width:100%;min-height:76px;height:auto;align-items:center;text-align:left;pointer-events:auto;touch-action:manipulation;-webkit-tap-highlight-color:rgba(255,255,255,.12);background:#050505!important;color:#f3f3f3!important;border:0;border-bottom:1px solid #1c1c1c!important;cursor:pointer}
+.chat-row:hover,.chat-row.selected,.chat-row:active,.friend-chat-row:active{background:#151515!important}
+.chat-row .chat-meta{min-width:0;flex:1;border-color:#1c1c1c!important}
+.chat-row .chat-top strong,.chat-row .friend-chat-row .chat-top strong{color:#f5f5f5!important}
+.chat-row .chat-bottom,.chat-row .chat-top time{color:#929292!important}
+.chat-row .avatar{flex:none;background:#191919!important;color:#f5f5f5!important}
+.search,.composer input,.icon-button{background:#111!important;border:1px solid #262626!important;color:#ededed!important}
+.composer .send-button{background:#f1f1f1!important;color:#050505!important}
+.bottom-nav{border-top:1px solid #1d1d1d!important}
+.bottom-nav button{color:#777!important}
+.bottom-nav button.active{color:#fff!important}
+.simple-list,.profile-card{background:#050505!important;color:#eee!important}
+.simple-list button{color:#eee!important;border-color:#202020!important}
+.friend-row{border-color:#202020!important}
+.friend-row button{border-color:#444!important;color:#eee!important}
+.moments-feed{background:#000!important}
+.moments-cover{background:#000!important;border-color:#202020!important}
+.moments-cover:after{background:linear-gradient(0deg,#000,transparent 85%)!important}
+.moments-cover-avatar{border-color:#000!important;background:#171717!important}
+.moments-toolbar,.moments-feed .moment-card{background:#050505!important;border-color:#202020!important}
+.moments-toolbar button{background:#111!important;border-color:#333!important;color:#eee!important}
+.moments-toolbar .moments-publish{background:#eee!important;color:#050505!important}
+.moments-feed .moment-card>div:last-child{background:#111!important;border-color:#222!important}
+.splash-screen{background:#000!important}
+.splash-stars{opacity:.18!important}
+.splash-eye{filter:none!important}
+.auth-screen{background:#000!important}
+@media(max-width:700px){.chat-row,.friend-chat-row{min-height:74px;padding:12px 15px}.chat-list{position:relative;z-index:1;overflow-y:auto;touch-action:pan-y}.sidebar{background:#050505!important}}
