@@ -458,3 +458,67 @@ html,body{background:#000!important;color:#f5f5f5!important}
 .theme-light .auth-switch{background:#f0f1f2!important}
 .theme-light .auth-switch button.chosen{background:#fff!important;color:#202124!important}
 .theme-light .splash-screen{background:#000!important;color:#fff!important}
+
+
+/* Strict monochrome themes: white means white; black means black. */
+.theme-light,.theme-light *{color-scheme:light}
+.theme-light{background:#fff!important;color:#000!important}
+.theme-light .sidebar,.theme-light .conversation,.theme-light .message-area,.theme-light .chat-list,
+.theme-light .profile-card,.theme-light .simple-list,.theme-light .moments-feed,
+.theme-light .moments-cover,.theme-light .moments-toolbar,.theme-light .moment-card,
+.theme-light .conversation-header,.theme-light .list-header,.theme-light .composer,
+.theme-light .bottom-nav,.theme-light .chat-row,.theme-light .friend-chat-row,
+.theme-light .contact-friend,.theme-light .simple-list button{background:#fff!important;color:#000!important}
+.theme-light .app-shell{background:#fff!important;color:#000!important;box-shadow:none!important}
+.theme-light .chat-row:hover,.theme-light .chat-row.selected,.theme-light .friend-chat-row:active{background:#fff!important}
+.theme-light .search,.theme-light .search input,.theme-light .composer input,
+.theme-light .icon-button,.theme-light .auth-input,.theme-light .auth-switch{background:#fff!important;color:#000!important}
+.theme-light .chat-row .chat-top strong,.theme-light .conversation-header strong,
+.theme-light .list-header h1,.theme-light .profile-card h2,.theme-light .moment-card strong,
+.theme-light .moments-toolbar>strong,.theme-light .simple-list button{color:#000!important}
+.theme-light .chat-row .chat-bottom,.theme-light .chat-row .chat-top time,
+.theme-light .conversation-header small,.theme-light .moments-cover-copy span,
+.theme-light .moments-cover-copy small{color:#555!important}
+.theme-light .bubble{background:#fff!important;color:#000!important;border:1px solid #000!important;box-shadow:none!important}
+.theme-light .mine .bubble{background:#000!important;color:#fff!important;border-color:#000!important}
+.theme-light .date-pill{background:#fff!important;color:#000!important;border:1px solid #000!important}
+.theme-light .composer .send-button,.theme-light .auth-submit,.theme-light .moments-publish{background:#000!important;color:#fff!important;border:1px solid #000!important}
+.theme-light .moments-cover-avatar,.theme-light .avatar,.theme-light .mini-avatar{background:#fff!important;color:#000!important;border:1px solid #000!important}
+.theme-light .moments-feed .moment-card>div:last-child{background:#fff!important;color:#000!important;border-color:#000!important}
+.theme-light .bottom-nav button,.theme-light .bottom-nav button.active{color:#000!important}
+.theme-light .sidebar,.theme-light .conversation-header,.theme-light .bottom-nav,.theme-light .composer,
+.theme-light .list-header,.theme-light .chat-meta,.theme-light .moments-toolbar,
+.theme-light .moment-card,.theme-light .chat-row,.theme-light .friend-row{border-color:#000!important}
+
+.theme-dark,.theme-dark *{color-scheme:dark}
+.theme-dark{background:#000!important;color:#fff!important}
+.theme-dark .app-shell,.theme-dark .sidebar,.theme-dark .conversation,.theme-dark .message-area,
+.theme-dark .chat-list,.theme-dark .profile-card,.theme-dark .simple-list,.theme-dark .moments-feed,
+.theme-dark .moments-cover,.theme-dark .moments-toolbar,.theme-dark .moment-card,
+.theme-dark .conversation-header,.theme-dark .list-header,.theme-dark .composer,
+.theme-dark .bottom-nav,.theme-dark .chat-row,.theme-dark .friend-chat-row,
+.theme-dark .contact-friend,.theme-dark .simple-list button{background:#000!important;color:#fff!important}
+.theme-dark .chat-row:hover,.theme-dark .chat-row.selected,.theme-dark .friend-chat-row:active{background:#000!important}
+.theme-dark .search,.theme-dark .search input,.theme-dark .composer input,
+.theme-dark .icon-button{background:#000!important;color:#fff!important;border-color:#fff!important}
+.theme-dark .chat-row .chat-top strong,.theme-dark .conversation-header strong,
+.theme-dark .list-header h1,.theme-dark .profile-card h2,.theme-dark .moment-card strong,
+.theme-dark .moments-toolbar>strong,.theme-dark .simple-list button{color:#fff!important}
+.theme-dark .chat-row .chat-bottom,.theme-dark .chat-row .chat-top time,
+.theme-dark .conversation-header small,.theme-dark .moments-cover-copy span,
+.theme-dark .moments-cover-copy small{color:#bbb!important}
+.theme-dark .bubble{background:#000!important;color:#fff!important;border:1px solid #fff!important;box-shadow:none!important}
+.theme-dark .mine .bubble{background:#fff!important;color:#000!important;border-color:#fff!important}
+.theme-dark .date-pill{background:#000!important;color:#fff!important;border:1px solid #fff!important}
+.theme-dark .composer .send-button,.theme-dark .auth-submit,.theme-dark .moments-publish{background:#fff!important;color:#000!important;border:1px solid #fff!important}
+.theme-dark .moments-cover-avatar,.theme-dark .avatar,.theme-dark .mini-avatar{background:#000!important;color:#fff!important;border:1px solid #fff!important}
+.theme-dark .moments-feed .moment-card>div:last-child{background:#000!important;color:#fff!important;border-color:#fff!important}
+.theme-dark .bottom-nav button,.theme-dark .bottom-nav button.active{color:#fff!important}
+.theme-dark .sidebar,.theme-dark .conversation-header,.theme-dark .bottom-nav,.theme-dark .composer,
+.theme-dark .list-header,.theme-dark .chat-meta,.theme-dark .moments-toolbar,
+.theme-dark .moment-card,.theme-dark .chat-row,.theme-dark .friend-row{border-color:#fff!important}
+
+/* Keep friend tap targets above decorative layers on touch screens. */
+.friend-chat-row{position:relative!important;z-index:10!important;pointer-events:auto!important;touch-action:manipulation!important;cursor:pointer!important}
+.friend-chat-row>*{pointer-events:none}
+@media(max-width:700px){.friend-chat-row{min-height:76px!important;width:100%!important}}
