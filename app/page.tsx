@@ -110,6 +110,7 @@ function ChatApp({ session }: { session: any }) {
   const [pinnedChatIds, setPinnedChatIds] = useState<string[]>([]);
   const [mutedChatIds, setMutedChatIds] = useState<string[]>([]);
   const activeIdRef = useRef(activeId);
+  const loadChatsRequestRef = useRef(0);
   const readMarkedRef = useRef<Set<string>>(new Set());
   const [query, setQuery] = useState("");
   const [peopleQuery, setPeopleQuery] = useState("");
@@ -1062,15 +1063,16 @@ function ChatApp({ session }: { session: any }) {
   }
 
   async function loadChats() {
+    const requestId = ++loadChatsRequestRef.current;
     setChatError("");
     const { data: memberships, error: memberError } = await supabase
       .from("conversation_members").select("conversation_id").eq("user_id", userId);
-    if (memberError) { setChatError(memberError.message); setLoadingChats(false); return; }
+    if (memberError) { if (requestId === loadChatsRequestRef.current) { setChatError(memberError.message); setLoadingChats(false); } return; }
     const ids = (memberships ?? []).map((m: any) => m.conversation_id);
-    if (!ids.length) { setChats([]); setActiveId(""); setLoadingChats(false); return; }
+    if (!ids.length) { if (requestId === loadChatsRequestRef.current) { setChats([]); setActiveId(""); setLoadingChats(false); } return; }
     const { data: conversations, error: convError } = await supabase
       .from("conversations").select("id,type,name,avatar_url,created_at,created_by").in("id", ids).order("created_at", { ascending: false });
-    if (convError) { setChatError(convError.message); setLoadingChats(false); return; }
+    if (convError) { if (requestId === loadChatsRequestRef.current) { setChatError(convError.message); setLoadingChats(false); } return; }
     const { data: memberRows } = await supabase.from("conversation_members")
       .select("conversation_id,user_id").in("conversation_id", ids);
     const otherIds = [...new Set((memberRows ?? []).map((m: any) => m.user_id).filter((id: string) => id !== userId))];
@@ -1081,7 +1083,7 @@ function ChatApp({ session }: { session: any }) {
     const { data: rows, error: messageError } = await supabase.from("messages")
       .select("id,conversation_id,sender_id,content,message_type,created_at,recalled_at,deleted_at,reply_to")
       .in("conversation_id", ids).order("created_at", { ascending: true });
-    if (messageError) { setChatError(messageError.message); setLoadingChats(false); return; }
+    if (messageError) { if (requestId === loadChatsRequestRef.current) { setChatError(messageError.message); setLoadingChats(false); } return; }
     const ownMessageIds = (rows ?? []).filter((row: any) => row.sender_id === userId).map((row: any) => row.id);
     const { data: readRows } = ownMessageIds.length
       ? await supabase.from("message_reads").select("message_id,user_id").in("message_id", ownMessageIds)
@@ -1135,8 +1137,9 @@ function ChatApp({ session }: { session: any }) {
         }))
       };
     });
+    if (requestId !== loadChatsRequestRef.current) return;
     setChats(nextChats);
-    setActiveId(current => nextChats.some(c => c.id === current) ? current : (nextChats[0]?.id ?? ""));
+    setActiveId(current => current && !nextChats.some(c => c.id === current) ? current : (current || nextChats[0]?.id || ""));
     setLoadingChats(false);
     // Load private attachment URLs after the chat list is already visible.
     void Promise.all(attachmentRows.map(async (row: any) => {
